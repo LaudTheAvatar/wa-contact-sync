@@ -1,5 +1,6 @@
 package com.wa.contactsync.ui
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
@@ -36,15 +37,24 @@ class ActivityLogAdapter : ListAdapter<ActivityLogEntity, ActivityLogAdapter.Log
         fun bind(item: ActivityLogEntity) {
             binding.tvLogTitle.text = item.title
             binding.tvLogDescription.text = item.description
-            binding.tvLogMeta.text = "${item.type} • ${dateFormat.format(Date(item.timestamp))}"
+            binding.tvLogMeta.text = "${typeLabel(item.type)} · ${dateFormat.format(Date(item.timestamp))}"
 
-            val color = when (item.type) {
+            val dotColor = when (item.type) {
                 "SUCCESS" -> R.color.status_saved
                 "WARNING" -> R.color.status_pending
                 "ERROR" -> R.color.status_failed
                 else -> R.color.text_secondary
             }
-            binding.tvLogMeta.setTextColor(ContextCompat.getColor(binding.root.context, color))
+            binding.viewLogDot.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(binding.root.context, dotColor)
+            )
+        }
+
+        private fun typeLabel(type: String): String = when (type) {
+            "SUCCESS" -> "Success"
+            "WARNING" -> "Warning"
+            "ERROR" -> "Error"
+            else -> "Info"
         }
     }
 

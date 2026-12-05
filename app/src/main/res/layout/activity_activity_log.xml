@@ -4,33 +4,43 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
 
     <com.google.android.material.appbar.AppBarLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        app:elevation="0dp">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="@color/primary"
+            android:background="@color/surface"
             app:navigationIcon="?attr/homeAsUpIndicator"
-            app:title="Activity log"
-            app:titleTextColor="@color/surface" />
+            app:subtitle="@string/activity_subtitle"
+            app:subtitleTextAppearance="@style/TextAppearance.WA.Label"
+            app:subtitleTextColor="@color/on_surface_variant"
+            app:title="@string/activity_title"
+            app:titleTextAppearance="@style/TextAppearance.WA.TitleLarge"
+            app:titleTextColor="@color/on_surface" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvLogs"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:padding="16dp"
             android:clipToPadding="false"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="24dp"
             tools:listitem="@layout/item_activity_log" />
 
         <TextView
@@ -38,11 +48,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:drawableTop="@drawable/ic_inbox"
+            android:drawablePadding="16dp"
+            android:drawableTint="@color/on_surface_variant"
             android:gravity="center"
-            android:padding="32dp"
+            android:padding="40dp"
             android:text="@string/empty_logs"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp"
+            android:textAppearance="@style/TextAppearance.WA.Body"
+            android:textColor="@color/on_surface_variant"
             android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

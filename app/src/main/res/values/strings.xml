@@ -4,21 +4,182 @@
     <string name="accessibility_service_label">WA Conversation Scanner</string>
     <string name="accessibility_service_description">Reads only phone numbers visible on WhatsApp screens to identify unsaved contacts. Nothing is transmitted off the device.</string>
 
-    <string name="section_permissions">Permissions &amp; services</string>
-    <string name="section_account">Google account</string>
-    <string name="section_naming">Contact naming</string>
-    <string name="section_capture">Capture behaviour</string>
-    <string name="section_data">Export, backup &amp; data</string>
+    <!-- App bar -->
+    <string name="toolbar_subtitle_active">Capture active</string>
+    <string name="toolbar_subtitle_setup">Setup needed</string>
+    <string name="toolbar_subtitle_paused">Capture paused</string>
 
-    <string name="action_open">Open</string>
+    <!-- Capture hero -->
+    <string name="hero_pending_overline">Pending review</string>
+    <string name="hero_ready_overline">Ready to capture</string>
+    <string name="hero_clear_overline">All caught up</string>
+    <string name="hero_paused_overline">Capture paused</string>
+    <string name="hero_count_zero">0</string>
+    <string name="hero_count_clear">Clear</string>
+    <string name="hero_count_off">Off</string>
+    <string name="hero_pending_unit">to review</string>
+    <string name="hero_pending_subtitle">New WhatsApp numbers are waiting to be saved.</string>
+    <string name="hero_ready_subtitle">Keep notification access on. Unknown numbers will appear here.</string>
+    <string name="hero_clear_subtitle">Every capture has been reviewed.</string>
+    <string name="hero_paused_subtitle">Turn it back on to resume capture.</string>
+    <string name="hero_review">Review pending</string>
+    <string name="hero_scan">Scan a screen</string>
+    <string name="hero_fix">Fix setup</string>
+
+    <!-- Stats -->
+    <string name="stat_total">Total</string>
+    <string name="stat_saved">Saved</string>
+    <string name="stat_existing">In contacts</string>
+    <string name="stat_failed">Attention</string>
+    <string name="last_capture_none">No captures yet</string>
+    <string name="last_capture">Last capture %1$s</string>
+
+    <!-- Capture status -->
+    <string name="section_capture_status">Capture status</string>
+    <string name="label_notifications">Notifications</string>
+    <string name="label_scanner">Screen scanner</string>
+    <string name="label_saving_to">Saving to</string>
+    <string name="status_on">On</string>
+    <string name="status_off">Off</string>
+    <string name="notifications_on_detail">Reading WhatsApp and WhatsApp Business alerts</string>
+    <string name="notifications_off_detail">Automatic capture is paused</string>
+    <string name="scanner_on_detail">Read-only scan of visible WhatsApp screens</string>
+    <string name="scanner_off_detail">Optional · off</string>
+    <string name="account_none">No Google account selected</string>
+    <string name="account_none_device">No Google account on this device</string>
+    <string name="account_selected">Google account · %1$s</string>
+    <string name="action_fix">Fix</string>
+    <string name="action_manage">Manage</string>
+
+    <!-- Search, filters, list -->
+    <string name="search_hint">Search name or number</string>
+    <string name="action_filter">Filter</string>
+    <string name="filter_all">All</string>
+    <string name="filter_pending">Pending</string>
+    <string name="filter_saved">Saved</string>
+    <string name="filter_ignored">Ignored</string>
+    <string name="filter_failed">Failed</string>
+    <string name="filter_existing">In contacts</string>
+    <string name="filter_summary">Showing %1$d of %2$d</string>
+    <string name="filter_summary_filtered">Showing %1$d of %2$d · filtered</string>
+    <string name="section_contacts">Captured contacts</string>
+    <string name="empty_title">No contacts captured yet</string>
+    <string name="empty_no_matches_title">No matches</string>
+    <string name="empty_contacts">Incoming messages from unknown WhatsApp numbers will appear here for review.</string>
+    <string name="empty_filtered">No contacts match your search and filters.</string>
+    <string name="empty_action">Scan a screen</string>
+    <string name="empty_clear_filters">Clear filters</string>
+    <string name="recent_activity">Recent activity</string>
+    <string name="view_all">View all</string>
+    <string name="empty_logs">No activity recorded yet.</string>
+    <string name="privacy_footer">All processing happens on this device. WA Contact Sync does not declare the INTERNET permission and never uploads contacts or messages.</string>
+    <string name="privacy_short">Private by design · no internet permission</string>
+
+    <!-- Actions -->
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
     <string name="action_ignore">Ignore</string>
     <string name="action_undo">Undo</string>
-    <string name="action_filter">Filter</string>
     <string name="action_scan_now">Scan current screen</string>
+    <string name="action_activity_log">Activity log</string>
+    <string name="action_export">Export &amp; backup</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_save_contact">Save to contacts</string>
+    <string name="action_save_changes">Save changes</string>
+    <string name="action_retry_save">Retry save</string>
 
-    <string name="empty_contacts">No contacts captured yet. Incoming WhatsApp messages from unsaved numbers will appear here.</string>
-    <string name="empty_logs">No activity recorded yet.</string>
-    <string name="privacy_footer">All processing happens on this device. WA Contact Sync does not declare the INTERNET permission and never uploads contacts or messages.</string>
+    <!-- Contact detail -->
+    <string name="field_name">Display name</string>
+    <string name="field_tag">Tag</string>
+    <string name="field_notes">Notes</string>
+    <string name="detail_account">Account · %1$s</string>
+    <string name="detail_linked">Linked device contact</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Capture, naming and data</string>
+    <string name="section_services">Capture services</string>
+    <string name="section_account_contacts">Account &amp; contacts</string>
+    <string name="section_naming">Contact naming</string>
+    <string name="section_capture">Capture behaviour</string>
+    <string name="section_data">Export, backup &amp; data</string>
+
+    <string name="setting_notification_title">Notification access</string>
+    <string name="setting_notification_on">Reading WhatsApp alerts</string>
+    <string name="setting_notification_off">Required for automatic capture</string>
+    <string name="action_notification_settings">Notification access settings</string>
+    <string name="action_enable_notification">Enable notification access</string>
+
+    <string name="setting_scanner_title">Screen scanner</string>
+    <string name="setting_scanner_on">Read-only · visible screens only</string>
+    <string name="setting_scanner_off">Optional · off</string>
+    <string name="setting_scanner_switch">Read-only screen scanner</string>
+    <string name="action_accessibility_settings">Accessibility settings</string>
+    <string name="action_enable_scanner">Enable screen scanner</string>
+
+    <string name="setting_battery_title">Battery optimisation</string>
+    <string name="setting_battery_on">Exempt · best background reliability</string>
+    <string name="setting_battery_off">Not exempt · Android may pause capture</string>
+    <string name="action_battery_settings">Battery settings</string>
+    <string name="action_request_exemption">Request exemption</string>
+
+    <string name="setting_samsung_title">Samsung background limits</string>
+    <string name="setting_samsung_detail">Set to Never sleeping apps</string>
+    <string name="action_samsung_battery">Samsung battery settings</string>
+
+    <string name="setting_contacts_title">Contacts permission</string>
+    <string name="setting_contacts_on">Granted · can check and create contacts</string>
+    <string name="setting_contacts_off">Needed to check duplicates and save contacts</string>
+    <string name="action_review_permission">Review permission</string>
+    <string name="action_grant_permission">Grant permission</string>
+
+    <string name="setting_account_title">Save new contacts to</string>
+    <string name="setting_account_detail">Google Contacts syncs it when device sync is on</string>
+    <string name="action_select_account">Select Google account</string>
+
+    <string name="setting_prefix_hint">Contact prefix</string>
+    <string name="setting_prefix_helper">Applied to new contacts only</string>
+    <string name="setting_use_prefix">Prefix new contacts</string>
+    <string name="setting_use_prefix_detail">Adds the text above to each saved name</string>
+    <string name="setting_smart_naming">Extract real names from messages</string>
+    <string name="setting_smart_naming_detail">Conservative matching · never invents a name</string>
+
+    <string name="setting_auto_capture">Automatic background capture</string>
+    <string name="setting_auto_capture_detail">Capture unknown numbers as messages arrive</string>
+    <string name="setting_review">Review before saving</string>
+    <string name="setting_review_detail">Hold new captures in Pending until you approve</string>
+
+    <string name="setting_export_vcf">Export contacts as VCF</string>
+    <string name="setting_export_vcf_detail">vCard 3.0 · for other contact apps</string>
+    <string name="setting_export_csv">Export contacts as CSV</string>
+    <string name="setting_export_csv_detail">Spreadsheet-friendly table</string>
+    <string name="setting_backup">Back up app data</string>
+    <string name="setting_backup_detail">Contacts, settings and activity as JSON</string>
+    <string name="setting_restore">Restore app data</string>
+    <string name="setting_restore_detail">Merge a WA Contact Sync backup</string>
+    <string name="setting_clear_history">Clear activity history</string>
+    <string name="setting_clear_history_detail">Keeps captured and saved contacts</string>
+
+    <!-- Activity log -->
+    <string name="activity_title">Activity</string>
+    <string name="activity_subtitle">Last 50 events</string>
+    <string name="action_clear_history">Clear history</string>
+    <string name="clear_history_title">Clear activity history?</string>
+    <string name="clear_history_body">This removes the activity log only. Saved contacts and captured records are kept.</string>
+
+    <!-- Filter dialog -->
+    <string name="filter_title">Filter contacts</string>
+    <string name="field_status">Status</string>
+    <string name="field_source">Source</string>
+    <string name="field_date">Date</string>
+    <string name="filter_all_statuses">All statuses</string>
+    <string name="filter_all_sources">All sources</string>
+    <string name="filter_all_tags">All tags</string>
+    <string name="filter_all_time">All time</string>
+    <string name="filter_today">Today</string>
+    <string name="filter_last_7">Last 7 days</string>
+    <string name="filter_last_30">Last 30 days</string>
 </resources>

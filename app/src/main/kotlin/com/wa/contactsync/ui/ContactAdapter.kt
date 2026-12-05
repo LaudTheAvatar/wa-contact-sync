@@ -2,12 +2,12 @@ package com.wa.contactsync.ui
 
 import android.content.res.ColorStateList
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.wa.contactsync.R
 import com.wa.contactsync.data.entity.CapturedContactEntity
 import com.wa.contactsync.databinding.ItemContactBinding
 import java.text.SimpleDateFormat
@@ -34,34 +34,64 @@ class ContactAdapter(
     inner class ContactViewHolder(private val binding: ItemContactBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
-        private val dateFormat = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+        private val shortDateFormat = SimpleDateFormat("MMM d", Locale.getDefault())
 
         fun bind(item: CapturedContactEntity) {
+            val context = binding.root.context
+            val label = StatusUi.label(item.status)
+            val statusColor = ContextCompat.getColor(context, StatusUi.textColorRes(item.status))
+            val statusBackground =
+                ContextCompat.getColor(context, StatusUi.containerColorRes(item.status))
+
             binding.tvContactName.text = item.displayName
             binding.tvContactPhone.text = item.phoneNumber
-            val dateStr = dateFormat.format(Date(item.timestamp))
-            binding.tvContactSource.text = "${item.source} • $dateStr"
-            binding.tvContactStatus.text = item.status
-            binding.tvContactTag.text = item.tag
+            binding.tvContactSource.text = "${item.source} · ${relativeTime(item.timestamp)}"
 
-            val context = binding.root.context
-            val statusColor = when (item.status) {
-                "SAVED" -> ContextCompat.getColor(context, R.color.status_saved)
-                "PENDING" -> ContextCompat.getColor(context, R.color.status_pending)
-                "IGNORED" -> ContextCompat.getColor(context, R.color.status_ignored)
-                "EXISTING" -> ContextCompat.getColor(context, R.color.status_existing)
-                else -> ContextCompat.getColor(context, R.color.status_failed)
-            }
-            val statusBackground = when (item.status) {
-                "SAVED" -> ContextCompat.getColor(context, R.color.success_background)
-                "FAILED" -> ContextCompat.getColor(context, R.color.error_background)
-                else -> ContextCompat.getColor(context, R.color.surface_variant)
-            }
+            binding.tvContactInitial.text = initialsFor(item)
+            binding.tvContactInitial.setTextColor(statusColor)
+            binding.tvContactInitial.backgroundTintList = ColorStateList.valueOf(statusBackground)
+
+            binding.tvContactStatus.text = label
             binding.tvContactStatus.setTextColor(statusColor)
             binding.tvContactStatus.backgroundTintList = ColorStateList.valueOf(statusBackground)
 
-            binding.root.setOnClickListener {
-                onContactClick(item)
+            if (item.tag.isBlank()) {
+                binding.tvContactTag.visibility = View.GONE
+            } else {
+                binding.tvContactTag.visibility = View.VISIBLE
+                binding.tvContactTag.text = item.tag
+            }
+
+            binding.root.contentDescription =
+                "${item.displayName}, ${item.phoneNumber}, $label, " +
+                    "${item.source}, ${relativeTime(item.timestamp)}"
+            binding.root.setOnClickListener { onContactClick(item) }
+        }
+
+        private fun initialsFor(item: CapturedContactEntity): String {
+            val words = item.displayName
+                .trim()
+                .split(Regex("\\s+"))
+                .filter { word -> word.any { it.isLetter() } }
+            val letters = words
+                .take(2)
+                .mapNotNull { word -> word.firstOrNull { it.isLetter() } }
+            return if (letters.isEmpty()) {
+                "#"
+            } else {
+                letters.joinToString("").uppercase(Locale.getDefault())
+            }
+        }
+
+        private fun relativeTime(timestamp: Long): String {
+            val diff = System.currentTimeMillis() - timestamp
+            return when {
+                diff < 60_000L -> "Just now"
+                diff < 3_600_000L -> "${diff / 60_000L}m ago"
+                diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
+                diff < 172_800_000L -> "Yesterday"
+                diff < 604_800_000L -> "${diff / 86_400_000L}d ago"
+                else -> shortDateFormat.format(Date(timestamp))
             }
         }
     }

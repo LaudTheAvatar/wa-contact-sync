@@ -104,4 +104,10 @@
         <item name="android:backgroundTint">@color/surface_container_high</item>
         <item name="android:gravity">center</item>
     </style>
+    <style name="Widget.WA.Chip.Filter" parent="Widget.Material3.Chip.Filter">
+        <item name="android:textColor">@color/chip_label</item>
+        <item name="chipBackgroundColor">@color/chip_surface</item>
+        <item name="checkedIconTint">@color/chip_label</item>
+        <item name="chipStrokeColor">@color/chip_stroke</item>
+    </style>
 </resources>

@@ -8,43 +8,67 @@
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardCornerRadius="10dp"
-    app:cardElevation="1dp">
+    app:cardBackgroundColor="@color/surface_container_low"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/outline_variant"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="76dp"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/tvContactInitial"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_avatar"
+            android:backgroundTint="@color/primary_container"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:textColor="@color/on_primary_container"
+            android:textSize="17sp"
+            tools:text="JD" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
                 android:id="@+id/tvContactName"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.WA.Title"
+                android:textColor="@color/on_surface"
                 tools:text="John Doe" />
 
             <TextView
                 android:id="@+id/tvContactPhone"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.WA.BodySmall"
+                android:textColor="@color/on_surface_variant"
                 tools:text="+1 (555) 123-4567" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -52,21 +76,28 @@
                     android:id="@+id/tvContactTag"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@color/surface_variant"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="2dp"
-                    android:textColor="@color/text_secondary"
+                    android:background="@drawable/bg_pill"
+                    android:backgroundTint="@color/surface_container_high"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="@color/on_surface_variant"
                     android:textSize="11sp"
+                    android:textStyle="bold"
                     tools:text="Lead" />
 
                 <TextView
                     android:id="@+id/tvContactSource"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:textColor="@color/primary_dark"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/on_surface_variant"
                     android:textSize="11sp"
-                    tools:text="WhatsApp • 2 mins ago" />
+                    tools:text="WhatsApp · 2m ago" />
             </LinearLayout>
         </LinearLayout>
 
@@ -74,13 +105,17 @@
             android:id="@+id/tvContactStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_gravity="center_vertical"
-            android:background="@color/success_background"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="4dp"
+            android:background="@drawable/bg_pill"
+            android:backgroundTint="@color/status_saved_container"
+            android:paddingStart="9dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="4dp"
             android:textColor="@color/status_saved"
             android:textSize="11sp"
             android:textStyle="bold"
-            tools:text="SAVED" />
+            tools:text="Saved" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
