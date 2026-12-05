@@ -295,9 +295,11 @@ class ContactsRepository(private val context: Context) {
             }
             return false
         }
+        return false
+    }
 
-        /** Internal helper: look up the raw‑contact id for a normalized number. */
-        private fun findByNormalizedNumberInner(
+    /** Internal helper: look up the raw-contact id for a normalized number. */
+    private fun findByNormalizedNumberInner(
             normalizedNumber: String
         ): Long? {
             if (!hasContactsPermission()) return null
@@ -318,7 +320,6 @@ class ContactsRepository(private val context: Context) {
                 e.printStackTrace()
                 null
             }
-        }
     }
 
     fun requestSync(accountName: String?) {

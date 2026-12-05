@@ -26,7 +26,11 @@ object WhatsAppNotificationParser {
         val normalizedPhoneNumber: String,
         val pushName: String?,
         val messageText: String,
-        val isCall: Boolean
+        val isCall: Boolean,
+        val rawTitle: String? = null,
+        val conversationTitle: String? = null,
+        val rawSubText: String? = null,
+        val bigText: String? = null
     )
 
     fun parse(sbn: StatusBarNotification): ParsedNotification? {
@@ -37,6 +41,10 @@ object WhatsAppNotificationParser {
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val conversationTitle =
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
 
         val senderNames = mutableListOf<String>()
         val messageTexts = mutableListOf<String>()
@@ -75,7 +83,11 @@ object WhatsAppNotificationParser {
             normalizedPhoneNumber = normalized,
             pushName = pushName?.trim()?.takeIf { it.isNotEmpty() },
             messageText = messageText,
-            isCall = NotificationRules.isCallCategory(notification.category)
+            isCall = NotificationRules.isCallCategory(notification.category),
+            rawTitle = title,
+            conversationTitle = conversationTitle,
+            rawSubText = subText,
+            bigText = bigText
         )
     }
 

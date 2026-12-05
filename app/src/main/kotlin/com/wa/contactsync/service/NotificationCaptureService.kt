@@ -144,36 +144,22 @@ class NotificationCaptureService : NotificationListenerService() {
             null
         }
 
-        // Extract display/push name from notification extras when message text has no name.
-        // WhatsApp sends the sender's name via MessagingStyle or notification extras.
-        val extras = parsed.notification?.extras ?: return
-        val conversationTitle = extras.getString("android.notifyConversationTitle")
-            ?: extras.getString("android.title")
-        val subText = extras.getString("android.subText")
-        val bigText = extras.getCharSequence("android.bigText")?.toString() ?: ""
+        // Extract the WhatsApp display/push name from notification extras when the
+        // message text itself contains no name. WhatsApp exposes the sender's name
+        // via the conversation title / title / sub-text even when the body is plain.
+        val extrasName = extrasDisplayName(parsed)
 
-        // Prefer the largest non-empty source: conversation title > sub-text > big-text
-        val extrasName = listOf(conversationTitle, subText, bigText)
-            .filter { it.isNotBlank() }
-            .takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
-            .firstOrNull()
-
-        val pushName = parsed.pushName?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
-        // Use extracted name from extras if message text didn't yield a name
+        val pushName = cleanNameCandidate(parsed.pushName)
+            ?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+        // Priority: name from message text > notification extras > push name > number.
         val displayName = smartName ?: extrasName ?: pushName ?: normalized
-
-        // ── diagnostics log ────────────────────────────────────────────
-        // Always log name resolution when a new contact is inserted.
-        val smartSource = if (smartName != null) "extracted" else "none"
-        val extrasSource = if (extrasName != null) "extras" else "none"
-        val pushSource = if (pushName != null) "push" else "none"
-        val action = "INSERTED"
 
         database.activityLogDao().insertLog(
             ActivityLogEntity(
                 title = "Name resolution diagnostics",
-                description = "rawTitle=${parsed.notification?.extras?.getString("android.title") ?: ""};" +
-                    "rawSubText=$subText;pushName=$pushName;msgName=$smartName;finalName=$displayName;action=$action",
+                description = "rawTitle=${parsed.rawTitle.orEmpty()};" +
+                    "rawSubText=${parsed.rawSubText.orEmpty()};pushName=$pushName;" +
+                    "msgName=$smartName;finalName=$displayName;action=INSERTED",
                 type = "INFO"
             )
         )
@@ -275,7 +261,45 @@ class NotificationCaptureService : NotificationListenerService() {
         } else {
             null
         }
-        return smartName ?: parsed.pushName ?: parsed.normalizedPhoneNumber
+        val pushName = cleanNameCandidate(parsed.pushName)
+            ?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+        return smartName ?: extrasDisplayName(parsed) ?: pushName ?: parsed.normalizedPhoneNumber
+    }
+
+    /**
+     * Best display/push name carried by the notification extras themselves
+     * (conversation title first, then title, sub-text, big text), cleaned and
+     * rejected if it is just a phone number / timestamp / count.
+     */
+    private fun extrasDisplayName(
+        parsed: WhatsAppNotificationParser.ParsedNotification
+    ): String? {
+        val candidates = listOf(
+            parsed.conversationTitle,
+            parsed.rawTitle,
+            parsed.rawSubText,
+            parsed.bigText
+        )
+        return candidates
+            .mapNotNull { cleanNameCandidate(it) }
+            .firstOrNull { PhoneNumberUtils.findPhoneNumber(it) == null }
+    }
+
+    /**
+     * Normalises a raw candidate string into a plausible display name: trims,
+     * strips a leading "~" (WhatsApp push-name marker) and "WhatsApp:" /
+     * "WhatsApp Business:" prefixes, and rejects blanks.
+     */
+    private fun cleanNameCandidate(raw: String?): String? {
+        var candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty()) return null
+        candidate = candidate.removePrefix("~").trim()
+        for (prefix in listOf("WhatsApp Business:", "WhatsApp:")) {
+            if (candidate.startsWith(prefix, ignoreCase = true)) {
+                candidate = candidate.substring(prefix.length).trim()
+            }
+        }
+        return candidate.takeIf { it.isNotEmpty() }
     }
 
     private fun sourceLabel(parsed: WhatsAppNotificationParser.ParsedNotification): String {
