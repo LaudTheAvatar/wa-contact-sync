@@ -6,6 +6,7 @@ import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -15,7 +16,6 @@ import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
-import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.wa.contactsync.R
 import com.wa.contactsync.data.entity.AppSettingsEntity
 import com.wa.contactsync.data.entity.CapturedContactEntity
@@ -54,6 +55,11 @@ class MainActivity : AppCompatActivity() {
     private var filterState = ContactFilterState()
     private var currentSettings: AppSettingsEntity? = null
     private var pendingBackupJson: String? = null
+
+    private var pendingCount = 0
+    private var notificationEnabled = false
+    private var accessibilityEnabled = false
+    private var syncingChips = false
 
     private enum class ExportType { VCF, CSV, BACKUP }
 
@@ -139,20 +145,24 @@ class MainActivity : AppCompatActivity() {
             applyFilters()
             val lastCapture = contacts.maxOfOrNull { it.lastActivityTime }
             binding.tvLastCapture.text = if (lastCapture == null) {
-                "No contacts captured yet"
+                getString(R.string.last_capture_none)
             } else {
-                "Last capture: ${formatTimestamp(lastCapture)}"
+                getString(R.string.last_capture, formatTimestamp(lastCapture))
             }
+            refreshHero()
         }
         viewModel.totalCount.observe(this) { binding.tvTotalCount.text = (it ?: 0).toString() }
         viewModel.savedCount.observe(this) { binding.tvSavedCount.text = (it ?: 0).toString() }
-        viewModel.pendingCount.observe(this) { binding.tvPendingCount.text = (it ?: 0).toString() }
+        viewModel.pendingCount.observe(this) {
+            pendingCount = it ?: 0
+            refreshHero()
+        }
         viewModel.failedCount.observe(this) { binding.tvFailedCount.text = (it ?: 0).toString() }
         viewModel.existingCount.observe(this) { binding.tvExistingCount.text = (it ?: 0).toString() }
         viewModel.activityLogs.observe(this) { logs ->
             val recent = logs.take(3)
             binding.tvRecentActivity.text = if (recent.isEmpty()) {
-                "No activity recorded yet."
+                getString(R.string.empty_logs)
             } else {
                 recent.joinToString("\n") { log ->
                     "• ${log.title} — ${log.description} (${formatShortTimestamp(log.timestamp)})"
@@ -162,10 +172,10 @@ class MainActivity : AppCompatActivity() {
         viewModel.settings.observe(this) { settings ->
             currentSettings = settings
             val account = settings?.selectedGoogleAccount
-            binding.tvAccountStatus.text = if (account.isNullOrBlank()) {
-                if (hasGoogleAccount()) "No Google account selected (tap to choose)" else "No Google account on this device"
-            } else {
-                "Google account: $account"
+            binding.tvAccountStatus.text = when {
+                !account.isNullOrBlank() -> getString(R.string.account_selected, account)
+                hasGoogleAccount() -> getString(R.string.account_none)
+                else -> getString(R.string.account_none_device)
             }
         }
         viewModel.events.observe(this) { event ->
@@ -185,12 +195,98 @@ class MainActivity : AppCompatActivity() {
         binding.btnAccessibilitySettings.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        binding.btnScanNow.setOnClickListener { startManualScan() }
         binding.btnViewLog.setOnClickListener {
             startActivity(Intent(this, ActivityLogActivity::class.java))
         }
-        binding.tvAccountStatus.setOnClickListener {
+        binding.btnEmptyAction.setOnClickListener {
+            if (filterState.isActive) {
+                binding.etSearch.setText("")
+                filterState = ContactFilterState()
+                applyFilters()
+            } else {
+                startManualScan()
+            }
+        }
+        binding.btnHeroAction.setOnClickListener { handleHeroAction() }
+        binding.rowAccount.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        binding.statTotal.setOnClickListener { setStatusFilter(null) }
+        binding.statSaved.setOnClickListener { setStatusFilter("SAVED") }
+        binding.statExisting.setOnClickListener { setStatusFilter("EXISTING") }
+        binding.statFailed.setOnClickListener { setStatusFilter("FAILED") }
+
+        binding.chipGroupStatus.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (syncingChips) return@setOnCheckedStateChangeListener
+            val status = when (checkedIds.firstOrNull()) {
+                R.id.chipPending -> "PENDING"
+                R.id.chipSaved -> "SAVED"
+                R.id.chipFailed -> "FAILED"
+                R.id.chipExisting -> "EXISTING"
+                else -> null
+            }
+            filterState = filterState.copy(status = status)
+            applyFilters()
+        }
+    }
+
+    private fun setStatusFilter(status: String?) {
+        filterState = filterState.copy(status = status)
+        applyFilters()
+        scrollToContacts()
+    }
+
+    private fun handleHeroAction() {
+        when {
+            pendingCount > 0 -> {
+                setStatusFilter("PENDING")
+            }
+            !notificationEnabled -> {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            else -> startManualScan()
+        }
+    }
+
+    private fun scrollToContacts() {
+        binding.scrollView.post {
+            binding.scrollView.smoothScrollTo(0, binding.chipGroupStatus.top)
+        }
+    }
+
+    private fun refreshHero() {
+        val total = allContacts.size
+        when {
+            pendingCount > 0 -> {
+                binding.tvHeroOverline.setText(R.string.hero_pending_overline)
+                binding.tvPendingCount.text = pendingCount.toString()
+                binding.tvHeroUnit.visibility = View.VISIBLE
+                binding.tvHeroUnit.setText(R.string.hero_pending_unit)
+                binding.tvHeroSubtitle.setText(R.string.hero_pending_subtitle)
+                binding.btnHeroAction.setText(R.string.hero_review)
+            }
+            !notificationEnabled -> {
+                binding.tvHeroOverline.setText(R.string.hero_paused_overline)
+                binding.tvPendingCount.setText(R.string.hero_count_off)
+                binding.tvHeroUnit.visibility = View.GONE
+                binding.tvHeroSubtitle.setText(R.string.hero_paused_subtitle)
+                binding.btnHeroAction.setText(R.string.hero_fix)
+            }
+            total == 0 -> {
+                binding.tvHeroOverline.setText(R.string.hero_ready_overline)
+                binding.tvPendingCount.setText(R.string.hero_count_zero)
+                binding.tvHeroUnit.visibility = View.GONE
+                binding.tvHeroSubtitle.setText(R.string.hero_ready_subtitle)
+                binding.btnHeroAction.setText(R.string.hero_scan)
+            }
+            else -> {
+                binding.tvHeroOverline.setText(R.string.hero_clear_overline)
+                binding.tvPendingCount.setText(R.string.hero_count_clear)
+                binding.tvHeroUnit.visibility = View.GONE
+                binding.tvHeroSubtitle.setText(R.string.hero_clear_subtitle)
+                binding.btnHeroAction.setText(R.string.hero_scan)
+            }
         }
     }
 
@@ -198,20 +294,46 @@ class MainActivity : AppCompatActivity() {
         val filtered = ContactFilter.apply(allContacts, filterState)
         contactAdapter.submitList(filtered)
 
-        binding.tvEmptyState.text = if (allContacts.isEmpty()) {
-            getString(R.string.empty_contacts)
-        } else {
-            "No contacts match the current search and filters."
-        }
-        binding.tvEmptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-        binding.rvContacts.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
+        val hasAnyContacts = allContacts.isNotEmpty()
+        val hasMatches = filtered.isNotEmpty()
+        binding.tvEmptyTitle.setText(
+            if (hasAnyContacts) R.string.empty_no_matches_title else R.string.empty_title
+        )
+        binding.tvEmptyState.setText(
+            if (hasAnyContacts) R.string.empty_filtered else R.string.empty_contacts
+        )
+        binding.btnEmptyAction.setText(
+            if (hasAnyContacts) R.string.empty_clear_filters else R.string.empty_action
+        )
+        binding.emptyState.visibility = if (hasMatches) View.GONE else View.VISIBLE
+        binding.rvContacts.visibility = if (hasMatches) View.VISIBLE else View.GONE
 
         binding.tvFilterSummary.text = when {
             allContacts.isEmpty() -> ""
-            filterState.isActive -> "Showing ${filtered.size} of ${allContacts.size} contacts (filtered)"
-            else -> "Showing ${filtered.size} contact(s)"
+            filterState.isActive ->
+                getString(R.string.filter_summary_filtered, filtered.size, allContacts.size)
+            else -> getString(R.string.filter_summary, filtered.size, allContacts.size)
         }
-        binding.btnFilter.text = if (filterState.isActive) "Filter •" else getString(R.string.action_filter)
+        binding.btnFilter.text = if (filterState.isActive) {
+            getString(R.string.action_filter) + " •"
+        } else {
+            getString(R.string.action_filter)
+        }
+        syncChips()
+    }
+
+    private fun syncChips() {
+        val target = when (filterState.status) {
+            "PENDING" -> R.id.chipPending
+            "SAVED" -> R.id.chipSaved
+            "FAILED" -> R.id.chipFailed
+            "EXISTING" -> R.id.chipExisting
+            else -> R.id.chipAll
+        }
+        if (binding.chipGroupStatus.checkedChipId == target) return
+        syncingChips = true
+        binding.chipGroupStatus.check(target)
+        syncingChips = false
     }
 
     private fun checkPermissions() {
@@ -229,22 +351,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateServiceStatus() {
-        val notificationEnabled = NotificationManagerCompat.getEnabledListenerPackages(this)
+        notificationEnabled = NotificationManagerCompat.getEnabledListenerPackages(this)
             .contains(packageName)
-        binding.tvNotificationStatus.text = if (notificationEnabled) {
-            "Notification access: Enabled"
-        } else {
-            "Notification access: Disabled"
-        }
-        binding.btnNotificationSettings.text = if (notificationEnabled) "Settings" else "Enable"
+        binding.tvNotificationStatus.setText(
+            if (notificationEnabled) R.string.notifications_on_detail else R.string.notifications_off_detail
+        )
+        binding.btnNotificationSettings.setText(
+            if (notificationEnabled) R.string.action_manage else R.string.action_fix
+        )
+        tintDot(
+            binding.viewNotificationDot,
+            if (notificationEnabled) R.color.status_saved else R.color.status_pending
+        )
 
-        val accessibilityEnabled = isAccessibilityServiceEnabled()
-        binding.tvAccessibilityStatus.text = if (accessibilityEnabled) {
-            "Screen scanner: Enabled"
-        } else {
-            "Screen scanner: Disabled"
-        }
-        binding.btnAccessibilitySettings.text = if (accessibilityEnabled) "Settings" else "Enable"
+        accessibilityEnabled = isAccessibilityServiceEnabled()
+        binding.tvAccessibilityStatus.setText(
+            if (accessibilityEnabled) R.string.scanner_on_detail else R.string.scanner_off_detail
+        )
+        binding.btnAccessibilitySettings.setText(
+            if (accessibilityEnabled) R.string.action_manage else R.string.action_fix
+        )
+        tintDot(
+            binding.viewAccessibilityDot,
+            if (accessibilityEnabled) R.color.status_saved else R.color.status_ignored
+        )
+
+        binding.toolbar.subtitle = getString(
+            if (notificationEnabled) R.string.toolbar_subtitle_active else R.string.toolbar_subtitle_setup
+        )
+        refreshHero()
+    }
+
+    private fun tintDot(view: View, colorRes: Int) {
+        view.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -317,76 +456,123 @@ class MainActivity : AppCompatActivity() {
     private fun showFilterDialog() {
         val dialogBinding = DialogFilterBinding.inflate(layoutInflater)
 
-        val statusLabels = listOf("All statuses", "Pending", "Saved", "Ignored", "Failed")
-        val statusValues = listOf(null, "PENDING", "SAVED", "IGNORED", "FAILED")
+        val statusLabels = listOf(
+            getString(R.string.filter_all_statuses),
+            getString(R.string.filter_pending),
+            getString(R.string.filter_saved),
+            getString(R.string.filter_ignored),
+            getString(R.string.filter_failed),
+            getString(R.string.filter_existing)
+        )
+        val statusValues = listOf(null, "PENDING", "SAVED", "IGNORED", "FAILED", "EXISTING")
 
         val sourceOptions = buildList {
-            add("All sources")
+            add(getString(R.string.filter_all_sources))
             addAll(ContactFilter.distinctSources(allContacts))
             filterState.source?.let { if (it !in this) add(it) }
         }
         val sourceValues = listOf<String?>(null) + sourceOptions.drop(1)
 
         val tagOptions = buildList {
-            add("All tags")
+            add(getString(R.string.filter_all_tags))
             addAll(listOf("Lead", "Customer", "Friend", "Business", "Follow up", "Unknown"))
             addAll(ContactFilter.distinctTags(allContacts))
             filterState.tag?.let { if (it !in this) add(it) }
         }.distinct()
         val tagValues = listOf<String?>(null) + tagOptions.drop(1)
 
-        val dateLabels = listOf("All time", "Today", "Last 7 days", "Last 30 days")
+        val dateLabels = listOf(
+            getString(R.string.filter_all_time),
+            getString(R.string.filter_today),
+            getString(R.string.filter_last_7),
+            getString(R.string.filter_last_30)
+        )
         val dateValues = listOf<Int?>(null, 1, 7, 30)
 
-        setupSpinner(dialogBinding.spinnerStatus, statusLabels, statusValues.indexOf(filterState.status))
-        setupSpinner(dialogBinding.spinnerSource, sourceOptions, sourceValues.indexOf(filterState.source))
-        setupSpinner(dialogBinding.spinnerTag, tagOptions, tagValues.indexOf(filterState.tag))
-        setupSpinner(
-            dialogBinding.spinnerDate,
+        setupDropdown(
+            dialogBinding.dropdownStatus,
+            statusLabels,
+            statusValues.indexOf(filterState.status)
+        )
+        setupDropdown(
+            dialogBinding.dropdownSource,
+            sourceOptions,
+            sourceValues.indexOf(filterState.source)
+        )
+        setupDropdown(
+            dialogBinding.dropdownTag,
+            tagOptions,
+            tagValues.indexOf(filterState.tag)
+        )
+        setupDropdown(
+            dialogBinding.dropdownDate,
             dateLabels,
             dateValues.indexOf(filterState.sinceDays)
         )
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Filter contacts")
+            .setTitle(R.string.filter_title)
             .setView(dialogBinding.root)
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton("Reset") { _, _ ->
+            .setNegativeButton(R.string.action_cancel, null)
+            .setNeutralButton(R.string.action_reset) { _, _ ->
                 filterState = ContactFilterState(query = binding.etSearch.text?.toString().orEmpty())
                 applyFilters()
             }
-            .setPositiveButton("Apply") { _, _ ->
+            .setPositiveButton(R.string.action_apply) { _, _ ->
                 filterState = filterState.copy(
-                    status = statusValues.getOrNull(dialogBinding.spinnerStatus.selectedItemPosition),
-                    source = sourceValues.getOrNull(dialogBinding.spinnerSource.selectedItemPosition),
-                    tag = tagValues.getOrNull(dialogBinding.spinnerTag.selectedItemPosition),
-                    sinceDays = dateValues.getOrNull(dialogBinding.spinnerDate.selectedItemPosition)
+                    status = statusValues.getOrNull(
+                        selectedIndex(dialogBinding.dropdownStatus, statusLabels)
+                    ),
+                    source = sourceValues.getOrNull(
+                        selectedIndex(dialogBinding.dropdownSource, sourceOptions)
+                    ),
+                    tag = tagValues.getOrNull(
+                        selectedIndex(dialogBinding.dropdownTag, tagOptions)
+                    ),
+                    sinceDays = dateValues.getOrNull(
+                        selectedIndex(dialogBinding.dropdownDate, dateLabels)
+                    )
                 )
                 applyFilters()
             }
             .show()
     }
 
-    private fun setupSpinner(spinner: Spinner, labels: List<String>, selectedIndex: Int) {
-        spinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            labels
-        )
-        spinner.setSelection(selectedIndex.coerceAtLeast(0))
+    private fun setupDropdown(
+        view: MaterialAutoCompleteTextView,
+        labels: List<String>,
+        selectedIndex: Int
+    ) {
+        view.setSimpleItems(labels.toTypedArray())
+        view.setText(labels.getOrElse(selectedIndex) { labels.first() }, false)
+    }
+
+    private fun selectedIndex(view: MaterialAutoCompleteTextView, labels: List<String>): Int {
+        val index = labels.indexOf(view.text?.toString().orEmpty())
+        return if (index >= 0) index else 0
     }
 
     private fun showContactDialog(contact: CapturedContactEntity) {
         val dialogBinding = DialogContactDetailBinding.inflate(layoutInflater)
 
+        dialogBinding.tvDetailName.text = contact.displayName
         dialogBinding.tvDetailPhone.text = contact.phoneNumber
-        dialogBinding.tvDetailMeta.text = buildString {
-            append(contact.source)
-            append(" • ")
-            append(contact.status)
-            append(" • ")
-            append(formatTimestamp(contact.timestamp))
-        }
+        dialogBinding.tvDetailInitial.text = initialsForName(contact.displayName)
+        dialogBinding.tvDetailInitial.setTextColor(
+            ContextCompat.getColor(this, StatusUi.textColorRes(contact.status))
+        )
+        dialogBinding.tvDetailInitial.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, StatusUi.containerColorRes(contact.status))
+        )
+        dialogBinding.tvDetailStatus.text = StatusUi.label(contact.status)
+        dialogBinding.tvDetailStatus.setTextColor(
+            ContextCompat.getColor(this, StatusUi.textColorRes(contact.status))
+        )
+        dialogBinding.tvDetailStatus.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, StatusUi.containerColorRes(contact.status))
+        )
+        dialogBinding.tvDetailMeta.text =
+            "${contact.source} · ${formatTimestamp(contact.timestamp)}"
         dialogBinding.etName.setText(contact.displayName)
         dialogBinding.etNotes.setText(contact.notes)
 
@@ -399,15 +585,24 @@ class MainActivity : AppCompatActivity() {
         dialogBinding.actTag.setText(contact.tag, false)
 
         dialogBinding.tvDetailAccount.text = buildString {
-            append("Account: ")
-            append(contact.googleAccount ?: "local device account")
-            if (contact.nativeContactId != null) append(" • linked to a device contact")
+            append(
+                getString(
+                    R.string.detail_account,
+                    contact.googleAccount ?: "local device account"
+                )
+            )
+            if (contact.nativeContactId != null) {
+                append("\n")
+                append(getString(R.string.detail_linked))
+            }
         }
-        dialogBinding.btnSave.text = when (contact.status) {
-            "SAVED" -> "Save changes"
-            "FAILED" -> "Retry save"
-            else -> "Save to contacts"
-        }
+        dialogBinding.btnSave.setText(
+            when (contact.status) {
+                "SAVED" -> R.string.action_save_changes
+                "FAILED" -> R.string.action_retry_save
+                else -> R.string.action_save_contact
+            }
+        )
         dialogBinding.btnIgnore.visibility = if (contact.status == "IGNORED") View.GONE else View.VISIBLE
 
         val dialog = MaterialAlertDialogBuilder(this)
@@ -561,6 +756,12 @@ class MainActivity : AppCompatActivity() {
                 Snackbar.make(binding.root, "Contact removed", Snackbar.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun initialsForName(name: String): String {
+        val words = name.trim().split(Regex("\\s+")).filter { word -> word.any { it.isLetter() } }
+        val letters = words.take(2).mapNotNull { word -> word.firstOrNull { it.isLetter() } }
+        return if (letters.isEmpty()) "#" else letters.joinToString("").uppercase(Locale.getDefault())
     }
 
     private fun formatTimestamp(timestamp: Long): String {

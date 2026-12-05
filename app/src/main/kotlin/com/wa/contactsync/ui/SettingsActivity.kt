@@ -6,6 +6,7 @@ import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -119,7 +120,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchAccessibilityScanner.isChecked = settings.accessibilityScanEnabled
         binding.switchAutoCapture.isChecked = settings.autoCaptureEnabled
         binding.switchReviewBeforeSaving.isChecked = settings.reviewBeforeSaving
-        binding.tvSelectedAccount.text = settings.selectedGoogleAccount ?: "No account selected"
+        binding.tvSelectedAccount.text =
+            settings.selectedGoogleAccount ?: getString(R.string.account_none)
     }
 
     private fun setupListeners() {
@@ -153,59 +155,60 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshStatuses() {
         val notificationEnabled = NotificationManagerCompat.getEnabledListenerPackages(this)
             .contains(packageName)
-        binding.tvNotificationStatus.text = if (notificationEnabled) {
-            "Notification access: Enabled"
-        } else {
-            "Notification access: Disabled"
-        }
-        binding.btnNotificationSettings.text = if (notificationEnabled) {
-            "Notification access settings"
-        } else {
-            "Enable notification access"
-        }
+        binding.tvNotificationStatus.setText(
+            if (notificationEnabled) R.string.setting_notification_on else R.string.setting_notification_off
+        )
+        binding.btnNotificationSettings.setText(
+            if (notificationEnabled) R.string.action_notification_settings else R.string.action_enable_notification
+        )
+        tintDot(
+            binding.viewNotificationDot,
+            if (notificationEnabled) R.color.status_saved else R.color.status_pending
+        )
 
         val accessibilityEnabled = isAccessibilityServiceEnabled()
-        binding.tvAccessibilityStatus.text = if (accessibilityEnabled) {
-            "Screen scanner: Enabled"
-        } else {
-            "Screen scanner: Disabled"
-        }
-        binding.btnAccessibilitySettings.text = if (accessibilityEnabled) {
-            "Accessibility settings"
-        } else {
-            "Enable screen scanner"
-        }
+        binding.tvAccessibilityStatus.setText(
+            if (accessibilityEnabled) R.string.setting_scanner_on else R.string.setting_scanner_off
+        )
+        binding.btnAccessibilitySettings.setText(
+            if (accessibilityEnabled) R.string.action_accessibility_settings else R.string.action_enable_scanner
+        )
+        tintDot(
+            binding.viewAccessibilityDot,
+            if (accessibilityEnabled) R.color.status_saved else R.color.status_ignored
+        )
 
         val powerManager = getSystemService(PowerManager::class.java)
         val batteryExempt = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
-        binding.tvBatteryStatus.text = if (batteryExempt) {
-            "Battery optimisation: Exempt"
-        } else {
-            "Battery optimisation: Not exempt"
-        }
-        binding.btnBatterySettings.text = if (batteryExempt) {
-            "Battery optimisation settings"
-        } else {
-            "Request battery exemption"
-        }
+        binding.tvBatteryStatus.setText(
+            if (batteryExempt) R.string.setting_battery_on else R.string.setting_battery_off
+        )
+        binding.btnBatterySettings.setText(
+            if (batteryExempt) R.string.action_battery_settings else R.string.action_request_exemption
+        )
+        tintDot(
+            binding.viewBatteryDot,
+            if (batteryExempt) R.color.status_saved else R.color.status_pending
+        )
 
         val contactsGranted =
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
                 PackageManager.PERMISSION_GRANTED &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS) ==
                     PackageManager.PERMISSION_GRANTED
-        binding.tvContactsPermissionStatus.text = if (contactsGranted) {
-            "Contacts permission: Granted"
-        } else {
-            "Contacts permission: Not granted"
-        }
-        binding.btnContactsPermission.text = if (contactsGranted) {
-            "Review contacts permission"
-        } else {
-            "Grant contacts permission"
-        }
+        binding.tvContactsPermissionStatus.setText(
+            if (contactsGranted) R.string.setting_contacts_on else R.string.setting_contacts_off
+        )
+        binding.btnContactsPermission.setText(
+            if (contactsGranted) R.string.action_review_permission else R.string.action_grant_permission
+        )
+        tintDot(
+            binding.viewContactsDot,
+            if (contactsGranted) R.color.status_saved else R.color.status_pending
+        )
 
-        binding.tvSelectedAccount.text = currentSettings.selectedGoogleAccount ?: "No account selected"
+        binding.tvSelectedAccount.text =
+            currentSettings.selectedGoogleAccount ?: getString(R.string.account_none)
 
         val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
         binding.btnSamsungBattery.visibility = if (isSamsung) {
@@ -213,6 +216,15 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             android.view.View.GONE
         }
+        binding.dividerSamsung.visibility = if (isSamsung) {
+            android.view.View.VISIBLE
+        } else {
+            android.view.View.GONE
+        }
+    }
+
+    private fun tintDot(view: android.view.View, colorRes: Int) {
+        view.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -496,10 +508,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun confirmClearHistory() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Clear activity history?")
-            .setMessage("This removes the activity log only. Saved contacts and captured records are kept.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Clear") { _, _ ->
+            .setTitle(R.string.clear_history_title)
+            .setMessage(R.string.clear_history_body)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_clear) { _, _ ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     database.activityLogDao().clearLogs()
                 }

@@ -9,17 +9,18 @@
 
     <item
         android:id="@+id/action_activity_log"
-        android:title="Activity log"
+        android:title="@string/action_activity_log"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_export"
-        android:title="Export &amp; backup"
+        android:title="@string/action_export"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/action_settings"
-        android:icon="@android:drawable/ic_menu_preferences"
-        android:title="Settings"
+        android:icon="@drawable/ic_settings"
+        app:iconTint="@color/on_surface"
+        android:title="@string/action_settings"
         app:showAsAction="ifRoom" />
 </menu>

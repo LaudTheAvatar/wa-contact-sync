@@ -57,10 +57,10 @@ class ActivityLogActivity : AppCompatActivity() {
 
     private fun confirmClearHistory() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Clear activity history?")
-            .setMessage("This removes the activity log only. Saved contacts and captured records are kept.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Clear") { _, _ ->
+            .setTitle(R.string.clear_history_title)
+            .setMessage(R.string.clear_history_body)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_clear) { _, _ ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     database.activityLogDao().clearLogs()
                 }
