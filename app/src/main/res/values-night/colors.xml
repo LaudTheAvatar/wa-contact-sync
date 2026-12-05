@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand & roles -->
+    <color name="primary">#74DCC2</color>
+    <color name="on_primary">#00382B</color>
+    <color name="primary_container">#0B4F40</color>
+    <color name="on_primary_container">#C9F2E6</color>
+    <color name="secondary">#B4CCC4</color>
+    <color name="on_secondary">#1F352F</color>
+    <color name="secondary_container">#344B44</color>
+    <color name="on_secondary_container">#D6E9E2</color>
+    <color name="tertiary">#E0C36E</color>
+    <color name="on_tertiary">#3E2E00</color>
+    <color name="tertiary_container">#5B4400</color>
+    <color name="on_tertiary_container">#FFE08A</color>
+
+    <!-- Surfaces -->
+    <color name="background">#0D1311</color>
+    <color name="on_background">#E2EAE6</color>
+    <color name="surface">#0D1311</color>
+    <color name="on_surface">#E2EAE6</color>
+    <color name="surface_variant">#3F4A45</color>
+    <color name="on_surface_variant">#B8C7C1</color>
+    <color name="surface_container_lowest">#070C0A</color>
+    <color name="surface_container_low">#141C19</color>
+    <color name="surface_container">#19221F</color>
+    <color name="surface_container_high">#212B27</color>
+    <color name="surface_container_highest">#2A3531</color>
+    <color name="surface_dim">#0A100E</color>
+    <color name="surface_bright">#333E3A</color>
+    <color name="surface_inverse">#E2EAE6</color>
+    <color name="on_surface_inverse">#19221F</color>
+    <color name="outline">#889690</color>
+    <color name="outline_variant">#3C4A45</color>
+
+    <!-- Semantic -->
+    <color name="error">#FFB4AB</color>
+    <color name="on_error">#690005</color>
+    <color name="error_container">#93000A</color>
+    <color name="on_error_container">#FFDAD6</color>
+    <color name="success">#8FE3B4</color>
+    <color name="success_container">#0E3D29</color>
+    <color name="on_success_container">#C9F2DF</color>
+    <color name="warning">#FFD48A</color>
+    <color name="warning_container">#4A3200</color>
+    <color name="on_warning_container">#FFE7BF</color>
+    <color name="info">#B7C7F4</color>
+    <color name="info_container">#1E2F55</color>
+    <color name="on_info_container">#DFE7FA</color>
+    <color name="scrim">#000000</color>
+
+    <!-- Capture status -->
+    <color name="status_saved">#8FE3B4</color>
+    <color name="status_saved_container">#0E3D29</color>
+    <color name="status_pending">#FFD48A</color>
+    <color name="status_pending_container">#4A3200</color>
+    <color name="status_failed">#FFB4AB</color>
+    <color name="status_failed_container">#5C1A16</color>
+    <color name="status_ignored">#C2CFCA</color>
+    <color name="status_ignored_container">#2A3531</color>
+    <color name="status_existing">#B7C7F4</color>
+    <color name="status_existing_container">#1E2F55</color>
+
+    <!-- Backwards-compatible aliases -->
+    <color name="primary_dark">#74DCC2</color>
+    <color name="accent">#B4CCC4</color>
+    <color name="text_primary">#E2EAE6</color>
+    <color name="text_secondary">#B8C7C1</color>
+    <color name="success_background">#0E3D29</color>
+    <color name="error_background">#5C1A16</color>
+
+    <!-- Decorative + launcher -->
+    <color name="hero_ring">#24C9F2E6</color>
+    <color name="launcher_background">#0B6E59</color>
+    <color name="system_nav_bar">#070C0A</color>
+</resources>
