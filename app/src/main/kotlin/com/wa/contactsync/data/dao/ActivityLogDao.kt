@@ -9,11 +9,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ActivityLogDao {
-    @Query("SELECT * FROM activity_logs ORDER BY timestamp DESC LIMIT 100")
+
+    @Query("SELECT * FROM activity_logs ORDER BY timestamp DESC LIMIT 50")
     fun getRecentLogsFlow(): Flow<List<ActivityLogEntity>>
+
+    @Query("SELECT * FROM activity_logs ORDER BY timestamp DESC")
+    suspend fun getAllLogs(): List<ActivityLogEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: ActivityLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLogs(logs: List<ActivityLogEntity>)
 
     @Query("DELETE FROM activity_logs")
     suspend fun clearLogs()

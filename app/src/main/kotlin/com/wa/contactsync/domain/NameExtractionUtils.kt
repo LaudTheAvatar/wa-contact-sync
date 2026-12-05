@@ -1,27 +1,77 @@
 package com.wa.contactsync.domain
 
+import java.util.Locale
+
+/**
+ * Conservative self-introduction extraction. A candidate must look like a real name
+ * (title-cased words, one to three words, no digits) and must not be a conversational
+ * or business phrase. When confidence is low we return null and the caller falls back
+ * to the WhatsApp push name or the phone number.
+ */
 object NameExtractionUtils {
-    private val namePatterns = listOf(
-        Regex("(?i)\\b(?:my name is|i am|im|call me|this is)\\s+([A-Z][a-z]{1,15}(?:\\s+[A-Z][a-z]{1,15})?)\\b"),
-        Regex("(?i)\\b(?:name's|its)\\s+([A-Z][a-z]{1,15})\\b")
+
+    private val patterns = listOf(
+        Regex(
+            "(?i)\\b(?:my name is|my name's|i am|i'm|im|this is|call me|you can call me|you may call me|they call me)\\s+" +
+                "([\\p{L}][\\p{L}'’.-]*(?:\\s+[\\p{L}][\\p{L}'’.-]*){0,2})"
+        ),
+        Regex(
+            "(?i)\\b(?:name is|name's)\\s+" +
+                "([\\p{L}][\\p{L}'’.-]*(?:\\s+[\\p{L}][\\p{L}'’.-]*){0,2})"
+        )
     )
 
-    private val blacklist = setOf(
-        "WhatsApp", "Business", "Hello", "Hi", "Hey", "Please", "Thanks", "Thank", "Okay", "Ok",
-        "Yes", "No", "Good", "Morning", "Afternoon", "Evening", "Support", "Admin", "Info"
+    private val blacklistedPhrases = setOf(
+        "whatsapp", "whatsapp business", "business", "support", "admin", "info",
+        "customer service", "customer care", "sales team", "the team", "unknown"
+    )
+
+    private val commonWords = setOf(
+        "a", "an", "the", "and", "or", "but", "if", "so", "to", "from", "with", "at", "in", "on",
+        "for", "of", "about", "here", "there", "this", "that", "these", "those", "my", "your",
+        "his", "her", "their", "our", "just", "really", "very", "still", "also", "not", "no",
+        "yes", "ok", "okay", "hi", "hey", "hello", "good", "morning", "afternoon", "evening",
+        "night", "thanks", "thank", "please", "sorry", "available", "interested", "looking",
+        "trying", "using", "going", "coming", "doing", "sure", "fine", "well", "new", "old",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december", "support", "admin", "info"
     )
 
     fun extractName(messageText: String): String? {
         if (messageText.isBlank()) return null
-        for (pattern in namePatterns) {
-            val match = pattern.find(messageText)
-            if (match != null && match.groupValues.size > 1) {
-                val candidate = match.groupValues[1].trim()
-                if (candidate.isNotEmpty() && !blacklist.contains(candidate)) {
-                    return candidate
+
+        for (pattern in patterns) {
+            for (match in pattern.findAll(messageText)) {
+                val rawCandidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
+                if (rawCandidate.isEmpty()) continue
+
+                val words = rawCandidate.split(Regex("\\s+")).filter { it.isNotBlank() }
+                for (count in words.size downTo 1) {
+                    val candidate = words.take(count).joinToString(" ")
+                    if (isConfidentName(candidate)) return candidate
                 }
             }
         }
         return null
+    }
+
+    private fun isConfidentName(candidate: String): Boolean {
+        val words = candidate.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size !in 1..3) return false
+        if (candidate.length !in 2..40) return false
+        if (candidate.any { it.isDigit() }) return false
+
+        val lower = candidate.lowercase(Locale.ROOT)
+        if (blacklistedPhrases.any { lower == it || lower.startsWith("$it ") }) return false
+        if (words.any { it.lowercase(Locale.ROOT) in commonWords }) return false
+        if (words.any { it.length < 2 }) return false
+        if (!candidate.any { it.isLetter() }) return false
+
+        val hasCasing = candidate.any { it.isUpperCase() || it.isLowerCase() }
+        if (hasCasing && !words.all { word -> word.firstOrNull()?.isUpperCase() == true }) {
+            return false
+        }
+        return true
     }
 }

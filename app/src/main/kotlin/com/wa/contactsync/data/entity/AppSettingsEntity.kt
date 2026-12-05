@@ -1,5 +1,6 @@
 package com.wa.contactsync.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -10,7 +11,8 @@ data class AppSettingsEntity(
     val contactPrefix: String = "WA - ",
     val usePrefix: Boolean = true,
     val smartNamingEnabled: Boolean = true,
-    val accessibilityEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val accessibilityScanEnabled: Boolean = false,
     val autoCaptureEnabled: Boolean = true,
     val reviewBeforeSaving: Boolean = false,
     val selectedGoogleAccount: String? = null

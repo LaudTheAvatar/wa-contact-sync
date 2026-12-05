@@ -11,16 +11,27 @@ import kotlinx.coroutines.launch
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val database = AppDatabase.getDatabase(context)
-            CoroutineScope(Dispatchers.IO).launch {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
+            return
+        }
+
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val database = AppDatabase.getDatabase(context)
                 database.activityLogDao().insertLog(
                     ActivityLogEntity(
-                        title = "Device Restarted",
-                        description = "WA Contact Sync background listener ready.",
+                        title = "Device restarted",
+                        description = "WA Contact Sync is ready. Notification access is restored by Android.",
                         type = "INFO"
                     )
                 )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                pendingResult.finish()
             }
         }
     }

@@ -10,42 +10,54 @@ class NameExtractionUtilsTest {
     @Test
     fun testExtractMyNameIs() {
         val message = "Hello there! My name is John. Can you send the file?"
-        val name = NameExtractionUtils.extractName(message)
-        assertEquals("John", name)
+        assertEquals("John", NameExtractionUtils.extractName(message))
     }
 
     @Test
     fun testExtractIAmTwoWords() {
         val message = "Hi! I am Sarah Connor, checking in about the project."
-        val name = NameExtractionUtils.extractName(message)
-        assertEquals("Sarah Connor", name)
+        assertEquals("Sarah Connor", NameExtractionUtils.extractName(message))
     }
 
     @Test
     fun testExtractImContraction() {
         val message = "Hey, im David, let's connect tomorrow."
-        val name = NameExtractionUtils.extractName(message)
-        assertEquals("David", name)
+        assertEquals("David", NameExtractionUtils.extractName(message))
     }
 
     @Test
     fun testExtractCallMe() {
         val message = "Please call me Michael when you have a moment."
-        val name = NameExtractionUtils.extractName(message)
-        assertEquals("Michael", name)
+        assertEquals("Michael", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testExtractYouCanCallMeThreeWords() {
+        val message = "You can call me Mary Jane Watson if you prefer."
+        assertEquals("Mary Jane Watson", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testStopsBeforeLowercaseConnector() {
+        val message = "This is John from Acme, how can I help?"
+        assertEquals("John", NameExtractionUtils.extractName(message))
     }
 
     @Test
     fun testBlacklistedWordsAreIgnored() {
         val message = "Hello! My name is WhatsApp Support."
-        val name = NameExtractionUtils.extractName(message)
-        assertNull(name)
+        assertNull(NameExtractionUtils.extractName(message))
     }
 
     @Test
     fun testGenericSentencesDoNotExtractName() {
         val message = "Good morning! Are you available for a quick call?"
-        val name = NameExtractionUtils.extractName(message)
-        assertNull(name)
+        assertNull(NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testLowercaseCandidateIsRejected() {
+        val message = "I am interested in the offer."
+        assertNull(NameExtractionUtils.extractName(message))
     }
 }

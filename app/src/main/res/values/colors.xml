@@ -10,4 +10,14 @@
     <color name="status_saved">#25D366</color>
     <color name="status_pending">#FF9800</color>
     <color name="status_failed">#F44336</color>
+    <color name="status_ignored">#9E9E9E</color>
+    <color name="status_existing">#3F51B5</color>
+    <color name="launcher_background">#00A884</color>
+    <color name="surface_variant">#F5F6F6</color>
+    <color name="outline">#D9DCDD</color>
+    <color name="warning_background">#FFF8E1</color>
+    <color name="warning_border">#FFE082</color>
+    <color name="warning_text">#8A5A00</color>
+    <color name="success_background">#E8F5E9</color>
+    <color name="error_background">#FDECEA</color>
 </resources>

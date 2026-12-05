@@ -6,7 +6,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.wa.contactsync.data.AppDatabase
 import com.wa.contactsync.data.ContactsRepository
 import com.wa.contactsync.data.entity.ActivityLogEntity
+import com.wa.contactsync.data.entity.AppSettingsEntity
 import com.wa.contactsync.data.entity.CapturedContactEntity
+import com.wa.contactsync.domain.NotificationRules
 import com.wa.contactsync.domain.PhoneNumberUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,8 +19,11 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
+
     private lateinit var database: AppDatabase
     private lateinit var contactsRepository: ContactsRepository
+
+    private var lastScanAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -29,66 +34,118 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val packageName = event.packageName?.toString() ?: return
-        if (packageName != "com.whatsapp" && packageName != "com.whatsapp.w4b") return
+        if (!NotificationRules.isSupportedPackage(packageName)) return
 
-        val rootNode = rootInActiveWindow ?: return
+        val manual = ScanRequest.consume()
+        val now = System.currentTimeMillis()
+        if (!manual && now - lastScanAt < 1_500L) return
+        lastScanAt = now
+
+        // Node inspection must happen on the main thread. We copy the visible text and
+        // release the tree before doing any database or contacts work.
+        val visibleText = mutableListOf<String>()
+        val root = rootInActiveWindow ?: return
+        try {
+            collectTexts(root, visibleText, depth = 0)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            root.recycle()
+        }
+
+        if (visibleText.isEmpty()) return
 
         serviceScope.launch {
             try {
-                scanNodeRecursively(rootNode, packageName)
+                processTexts(visibleText, packageName)
             } catch (e: Exception) {
                 e.printStackTrace()
-            } finally {
-                rootNode.recycle()
             }
         }
     }
 
-    private suspend fun scanNodeRecursively(node: AccessibilityNodeInfo, packageName: String) {
-        val text = node.text?.toString() ?: node.contentDescription?.toString()
-        if (!text.isNullOrBlank()) {
-            val phoneRegex = Regex("\\+?[0-9\\s\\-\\(\\)]{7,20}")
-            val match = phoneRegex.find(text)
-            if (match != null) {
-                val rawNumber = match.value.trim()
-                val normalizedNumber = PhoneNumberUtils.normalize(rawNumber)
-                if (normalizedNumber.length >= 7) {
-                    if (!contactsRepository.isContactExists(normalizedNumber)) {
-                        val existing = database.contactDao().getContactByNumber(normalizedNumber)
-                        if (existing == null) {
-                            val settings = database.appSettingsDao().getSettings()
-                            val contactEntity = CapturedContactEntity(
-                                phoneNumber = rawNumber,
-                                normalizedNumber = normalizedNumber,
-                                displayName = normalizedNumber,
-                                extractedName = null,
-                                source = if (packageName == "com.whatsapp.w4b") "WA Business Scanner" else "WhatsApp Scanner",
-                                status = "PENDING",
-                                googleAccount = settings?.selectedGoogleAccount
-                            )
-                            database.contactDao().insertContact(contactEntity)
-                            database.activityLogDao().insertLog(
-                                ActivityLogEntity(
-                                    title = "Scanned Contact",
-                                    description = "Discovered $normalizedNumber via accessibility scanner",
-                                    type = "INFO"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    private fun collectTexts(node: AccessibilityNodeInfo, output: MutableList<String>, depth: Int) {
+        if (depth > 30 || output.size >= 200) return
+
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            scanNodeRecursively(child, packageName)
-            child.recycle()
+            try {
+                collectTexts(child, output, depth + 1)
+            } finally {
+                child.recycle()
+            }
+        }
+    }
+
+    private suspend fun processTexts(texts: List<String>, packageName: String) {
+        val settings = database.appSettingsDao().getSettings() ?: AppSettingsEntity()
+        if (!settings.accessibilityScanEnabled) return
+        if (!contactsRepository.hasContactsPermission()) return
+
+        val seenNumbers = mutableSetOf<String>()
+        var capturedCount = 0
+
+        for (text in texts) {
+            val rawNumber = PhoneNumberUtils.extractPhoneOnly(text) ?: continue
+            val normalized = PhoneNumberUtils.normalize(rawNumber)
+            if (normalized.count { it.isDigit() } < 7) continue
+            if (!seenNumbers.add(normalized)) continue
+
+            val existingRow = database.contactDao().getContactByNumber(normalized)
+            if (existingRow != null) {
+                if (existingRow.status != "EXISTING") {
+                    database.contactDao().updateContact(
+                        existingRow.copy(lastActivityTime = System.currentTimeMillis())
+                    )
+                }
+                continue
+            }
+
+            val deviceContact = contactsRepository.findExistingContact(normalized)
+            val pushName = NotificationRules.extractPushName(text)
+            val displayName = deviceContact?.displayName ?: pushName ?: normalized
+            val status = if (deviceContact != null) "EXISTING" else "PENDING"
+
+            val entity = CapturedContactEntity(
+                phoneNumber = rawNumber,
+                normalizedNumber = normalized,
+                displayName = displayName,
+                extractedName = null,
+                pushName = pushName,
+                source = if (packageName == "com.whatsapp.w4b") {
+                    "WhatsApp Business Scanner"
+                } else {
+                    "WhatsApp Scanner"
+                },
+                status = status,
+                googleAccount = settings.selectedGoogleAccount
+            )
+
+            val inserted = database.contactDao().insertContact(entity)
+            if (inserted > 0) {
+                database.activityLogDao().insertLog(
+                    ActivityLogEntity(
+                        title = if (status == "EXISTING") "Existing contact skipped" else "Scanned contact",
+                        description = if (status == "EXISTING") {
+                            "$displayName ($normalized) is already in device contacts"
+                        } else {
+                            "$displayName ($normalized) discovered on the visible WhatsApp screen"
+                        },
+                        type = if (status == "EXISTING") "INFO" else "SUCCESS"
+                    )
+                )
+                capturedCount++
+            }
+
+            if (capturedCount >= 50) break
         }
     }
 
     override fun onInterrupt() {
-        // Required override
+        // Read-only service; nothing to interrupt.
     }
 
     override fun onDestroy() {

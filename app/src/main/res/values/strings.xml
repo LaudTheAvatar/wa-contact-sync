@@ -2,5 +2,34 @@
     <string name="app_name">WA Contact Sync</string>
     <string name="notification_listener_label">WA Contact Capture Service</string>
     <string name="accessibility_service_label">WA Conversation Scanner</string>
-    <string name="accessibility_service_description">Reads WhatsApp chat screens to identify unsaved contacts. No data is stored or transmitted externally.</string>
+    <string name="accessibility_service_description">Reads only phone numbers visible on WhatsApp screens to identify unsaved contacts. Nothing is transmitted off the device.</string>
+
+    <string name="section_permissions">Permissions &amp; services</string>
+    <string name="section_account">Google account</string>
+    <string name="section_naming">Contact naming</string>
+    <string name="section_capture">Capture behaviour</string>
+    <string name="section_data">Export, backup &amp; data</string>
+
+    <string name="status_enabled">Enabled</string>
+    <string name="status_disabled">Disabled</string>
+    <string name="status_granted">Granted</string>
+    <string name="status_not_granted">Not granted</string>
+    <string name="status_optimized">Not exempt</string>
+    <string name="status_exempt">Exempt</string>
+
+    <string name="action_open">Open</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_ignore">Ignore</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_scan_now">Scan current screen</string>
+
+    <string name="empty_contacts">No contacts captured yet. Incoming WhatsApp messages from unsaved numbers will appear here.</string>
+    <string name="empty_logs">No activity recorded yet.</string>
+    <string name="privacy_footer">All processing happens on this device. WA Contact Sync does not declare the INTERNET permission and never uploads contacts or messages.</string>
 </resources>

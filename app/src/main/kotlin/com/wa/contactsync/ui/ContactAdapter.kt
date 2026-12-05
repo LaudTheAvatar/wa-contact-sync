@@ -1,5 +1,6 @@
 package com.wa.contactsync.ui
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
@@ -41,13 +42,23 @@ class ContactAdapter(
             val dateStr = dateFormat.format(Date(item.timestamp))
             binding.tvContactSource.text = "${item.source} • $dateStr"
             binding.tvContactStatus.text = item.status
+            binding.tvContactTag.text = item.tag
 
+            val context = binding.root.context
             val statusColor = when (item.status) {
-                "SAVED" -> ContextCompat.getColor(binding.root.context, R.color.status_saved)
-                "PENDING" -> ContextCompat.getColor(binding.root.context, R.color.status_pending)
-                else -> ContextCompat.getColor(binding.root.context, R.color.status_failed)
+                "SAVED" -> ContextCompat.getColor(context, R.color.status_saved)
+                "PENDING" -> ContextCompat.getColor(context, R.color.status_pending)
+                "IGNORED" -> ContextCompat.getColor(context, R.color.status_ignored)
+                "EXISTING" -> ContextCompat.getColor(context, R.color.status_existing)
+                else -> ContextCompat.getColor(context, R.color.status_failed)
+            }
+            val statusBackground = when (item.status) {
+                "SAVED" -> ContextCompat.getColor(context, R.color.success_background)
+                "FAILED" -> ContextCompat.getColor(context, R.color.error_background)
+                else -> ContextCompat.getColor(context, R.color.surface_variant)
             }
             binding.tvContactStatus.setTextColor(statusColor)
+            binding.tvContactStatus.backgroundTintList = ColorStateList.valueOf(statusBackground)
 
             binding.root.setOnClickListener {
                 onContactClick(item)

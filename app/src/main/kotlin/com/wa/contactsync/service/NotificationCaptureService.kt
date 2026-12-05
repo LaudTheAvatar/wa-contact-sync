@@ -1,25 +1,40 @@
 package com.wa.contactsync.service
 
 import android.app.Notification
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.wa.contactsync.data.AppDatabase
 import com.wa.contactsync.data.ContactsRepository
 import com.wa.contactsync.data.entity.ActivityLogEntity
+import com.wa.contactsync.data.entity.AppSettingsEntity
 import com.wa.contactsync.data.entity.CapturedContactEntity
 import com.wa.contactsync.domain.NameExtractionUtils
+import com.wa.contactsync.domain.NotificationRules
 import com.wa.contactsync.domain.PhoneNumberUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class NotificationCaptureService : NotificationListenerService() {
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
+    private val processMutex = Mutex()
+
     private lateinit var database: AppDatabase
     private lateinit var contactsRepository: ContactsRepository
+
+    private var lastPermissionLogAt = 0L
+
+    private val recentNotificationKeys = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
+            return size > 100
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -30,105 +45,264 @@ class NotificationCaptureService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
         if (sbn == null) return
+        if (!NotificationRules.isSupportedPackage(sbn.packageName)) return
 
-        val packageName = sbn.packageName
-        if (packageName != "com.whatsapp" && packageName != "com.whatsapp.w4b") {
-            return
-        }
+        val notification = sbn.notification ?: return
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if (notification.extras?.getBoolean("android.isGroupConversation", false) == true) return
+        if (!shouldProcess(sbn.key)) return
 
-        val notification = sbn.notification
-        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) {
-            return
-        }
-
-        val extras = notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-        val isGroup = extras.getBoolean("android.isGroupConversation", false)
-
-        if (isGroup) {
-            return // Skip group chat notifications to avoid saving group names as contacts
-        }
+        val parsed = WhatsAppNotificationParser.parse(sbn) ?: return
 
         serviceScope.launch {
-            try {
-                // Extract phone number from title or messaging style
-                val rawNumber = extractPhoneNumber(title) ?: return@launch
-                val normalizedNumber = PhoneNumberUtils.normalize(rawNumber)
-
-                if (normalizedNumber.length < 7) return@launch
-
-                // Check if already in device contacts
-                if (contactsRepository.isContactExists(normalizedNumber)) {
-                    return@launch
+            processMutex.withLock {
+                try {
+                    process(parsed)
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-
-                // Check if already recorded in app database
-                val existing = database.contactDao().getContactByNumber(normalizedNumber)
-                if (existing != null) {
-                    return@launch
-                }
-
-                // Extract push name from title (e.g., "+1234567890 (~Alex)") or message text
-                val pushName = extractPushName(title)
-                val smartName = NameExtractionUtils.extractName(text)
-                val displayName = smartName ?: pushName ?: normalizedNumber
-
-                val settings = database.appSettingsDao().getSettings()
-                val autoSave = settings?.autoCaptureEnabled == true && !(settings.reviewBeforeSaving)
-                val status = if (autoSave) "SAVED" else "PENDING"
-
-                val contactEntity = CapturedContactEntity(
-                    phoneNumber = rawNumber,
-                    normalizedNumber = normalizedNumber,
-                    displayName = displayName,
-                    extractedName = smartName,
-                    source = if (packageName == "com.whatsapp.w4b") "WhatsApp Business" else "WhatsApp",
-                    status = status,
-                    googleAccount = settings?.selectedGoogleAccount
-                )
-
-                val contactId = database.contactDao().insertContact(contactEntity)
-
-                if (autoSave) {
-                    val saved = contactsRepository.saveContactToDevice(
-                        displayName = displayName,
-                        phoneNumber = rawNumber,
-                        prefix = settings?.contactPrefix ?: "WA - ",
-                        usePrefix = settings?.usePrefix == true,
-                        googleAccountEmail = settings?.selectedGoogleAccount,
-                        note = "Captured from WhatsApp notification"
-                    )
-                    if (!saved) {
-                        database.contactDao().updateContact(contactEntity.copy(id = contactId, status = "FAILED"))
-                    }
-                }
-
-                database.activityLogDao().insertLog(
-                    ActivityLogEntity(
-                        title = "Contact Discovered",
-                        description = "Discovered $displayName ($normalizedNumber) from WhatsApp",
-                        type = "SUCCESS"
-                    )
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
 
-    private fun extractPhoneNumber(title: String): String? {
-        // Look for phone number pattern in title
-        val phoneRegex = Regex("\\+?[0-9\\s\\-\\(\\)]{7,20}")
-        val match = phoneRegex.find(title)
-        return match?.value?.trim()
+    private suspend fun process(parsed: WhatsAppNotificationParser.ParsedNotification) {
+        val settings = database.appSettingsDao().getSettings() ?: AppSettingsEntity()
+        if (!settings.autoCaptureEnabled) return
+
+        if (!contactsRepository.hasContactsPermission()) {
+            logPermissionProblemOnce()
+            return
+        }
+
+        val normalized = parsed.normalizedPhoneNumber
+        val existingRow = database.contactDao().getContactByNumber(normalized)
+        val deviceContact = contactsRepository.findExistingContact(normalized)
+
+        if (deviceContact != null) {
+            if (existingRow == null) {
+                val existingEntity = CapturedContactEntity(
+                    phoneNumber = parsed.rawPhoneNumber,
+                    normalizedNumber = normalized,
+                    displayName = deviceContact.displayName ?: normalized,
+                    extractedName = null,
+                    pushName = parsed.pushName,
+                    source = sourceLabel(parsed),
+                    status = "EXISTING",
+                    googleAccount = settings.selectedGoogleAccount
+                )
+                val inserted = database.contactDao().insertContact(existingEntity)
+                if (inserted > 0) {
+                    database.activityLogDao().insertLog(
+                        ActivityLogEntity(
+                            title = "Existing contact skipped",
+                            description = "${existingEntity.displayName} ($normalized) is already in device contacts",
+                            type = "INFO"
+                        )
+                    )
+                }
+            } else if (existingRow.status == "PENDING" || existingRow.status == "FAILED") {
+                database.contactDao().updateContact(
+                    existingRow.copy(
+                        status = "EXISTING",
+                        lastActivityTime = System.currentTimeMillis()
+                    )
+                )
+            }
+            return
+        }
+
+        if (existingRow != null) {
+            if (existingRow.status == "EXISTING") {
+                // The device contact was deleted after we marked it as existing.
+                val revivedName = buildDisplayName(parsed, settings)
+                database.contactDao().updateContact(
+                    existingRow.copy(
+                        status = "PENDING",
+                        displayName = revivedName,
+                        pushName = parsed.pushName,
+                        lastActivityTime = System.currentTimeMillis()
+                    )
+                )
+                database.activityLogDao().insertLog(
+                    ActivityLogEntity(
+                        title = "Contact re-detected",
+                        description = "$revivedName ($normalized) is no longer in device contacts and is awaiting review",
+                        type = "WARNING"
+                    )
+                )
+            } else {
+                database.contactDao().updateContact(
+                    existingRow.copy(lastActivityTime = System.currentTimeMillis())
+                )
+            }
+            return
+        }
+
+        val smartName = if (settings.smartNamingEnabled) {
+            NameExtractionUtils.extractName(parsed.messageText)
+        } else {
+            null
+        }
+        val pushName = parsed.pushName?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+        val displayName = smartName ?: pushName ?: normalized
+
+        val entity = CapturedContactEntity(
+            phoneNumber = parsed.rawPhoneNumber,
+            normalizedNumber = normalized,
+            displayName = displayName,
+            extractedName = smartName,
+            pushName = pushName,
+            source = sourceLabel(parsed),
+            status = "PENDING",
+            googleAccount = settings.selectedGoogleAccount
+        )
+        val contactId = database.contactDao().insertContact(entity)
+        if (contactId <= 0L) return
+
+        database.activityLogDao().insertLog(
+            ActivityLogEntity(
+                title = "New number detected",
+                description = "$displayName ($normalized) via ${entity.source}",
+                type = "INFO"
+            )
+        )
+
+        if (smartName != null && smartName != pushName) {
+            database.activityLogDao().insertLog(
+                ActivityLogEntity(
+                    title = "Name extracted",
+                    description = "Identified \"$smartName\" from the message content",
+                    type = "SUCCESS"
+                )
+            )
+        }
+
+        val autoSave = !settings.reviewBeforeSaving
+        if (!autoSave) {
+            database.activityLogDao().insertLog(
+                ActivityLogEntity(
+                    title = "Contact awaiting review",
+                    description = "$displayName ($normalized) is waiting for your decision",
+                    type = "INFO"
+                )
+            )
+            return
+        }
+
+        val rawContactId = contactsRepository.saveContactToDevice(
+            displayName = displayName,
+            phoneNumber = parsed.rawPhoneNumber,
+            normalizedNumber = normalized,
+            prefix = settings.contactPrefix,
+            usePrefix = settings.usePrefix,
+            googleAccountEmail = settings.selectedGoogleAccount
+        )
+
+        if (rawContactId != null) {
+            database.contactDao().updateContact(
+                entity.copy(
+                    id = contactId,
+                    status = "SAVED",
+                    nativeContactId = rawContactId,
+                    savedAt = System.currentTimeMillis(),
+                    lastActivityTime = System.currentTimeMillis()
+                )
+            )
+            contactsRepository.requestSync(settings.selectedGoogleAccount)
+            database.activityLogDao().insertLog(
+                ActivityLogEntity(
+                    title = "Contact saved",
+                    description = "Saved $displayName ($normalized) to device contacts",
+                    type = "SUCCESS"
+                )
+            )
+        } else {
+            database.contactDao().updateContact(
+                entity.copy(
+                    id = contactId,
+                    status = "FAILED",
+                    lastActivityTime = System.currentTimeMillis()
+                )
+            )
+            database.activityLogDao().insertLog(
+                ActivityLogEntity(
+                    title = "Capture failed",
+                    description = "Could not save $displayName ($normalized). Check contacts permission and account selection.",
+                    type = "ERROR"
+                )
+            )
+        }
     }
 
-    private fun extractPushName(title: String): String? {
-        // Look for (~Name) pattern
-        val pushRegex = Regex("\\(~([^)]+)\\)")
-        val match = pushRegex.find(title)
-        return match?.groupValues?.get(1)?.trim()
+    private fun buildDisplayName(
+        parsed: WhatsAppNotificationParser.ParsedNotification,
+        settings: AppSettingsEntity
+    ): String {
+        val smartName = if (settings.smartNamingEnabled) {
+            NameExtractionUtils.extractName(parsed.messageText)
+        } else {
+            null
+        }
+        return smartName ?: parsed.pushName ?: parsed.normalizedPhoneNumber
+    }
+
+    private fun sourceLabel(parsed: WhatsAppNotificationParser.ParsedNotification): String {
+        val business = parsed.packageName == "com.whatsapp.w4b"
+        return when {
+            parsed.isCall && business -> "WhatsApp Business Call"
+            parsed.isCall -> "WhatsApp Call"
+            business -> "WhatsApp Business"
+            else -> "WhatsApp"
+        }
+    }
+
+    private fun shouldProcess(key: String): Boolean {
+        synchronized(recentNotificationKeys) {
+            val now = System.currentTimeMillis()
+            val lastSeen = recentNotificationKeys[key]
+            if (lastSeen != null && now - lastSeen < 3_000L) return false
+            recentNotificationKeys[key] = now
+            return true
+        }
+    }
+
+    private suspend fun logPermissionProblemOnce() {
+        val now = System.currentTimeMillis()
+        if (now - lastPermissionLogAt < 10 * 60 * 1000L) return
+        lastPermissionLogAt = now
+        database.activityLogDao().insertLog(
+            ActivityLogEntity(
+                title = "Permission unavailable",
+                description = "Contacts permission is missing. Grant it to save captured contacts.",
+                type = "ERROR"
+            )
+        )
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        try {
+            serviceScope.launch {
+                database.activityLogDao().insertLog(
+                    ActivityLogEntity(
+                        title = "Capture service connected",
+                        description = "WhatsApp notification listener is active",
+                        type = "INFO"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        try {
+            requestRebind(ComponentName(this, NotificationCaptureService::class.java))
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     override fun onDestroy() {
