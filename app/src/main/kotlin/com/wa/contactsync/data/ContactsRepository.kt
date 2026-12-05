@@ -231,10 +231,9 @@ class ContactsRepository(private val context: Context) {
         val rawContactId = findByNormalizedNumberInner(normalizedNumber)
             ?: return false
 
-        val dataCursor = context.contentResolver.query(
+        context.contentResolver.query(
             ContactsContract.Data.CONTENT_URI,
             arrayOf(
-                ContactsContract.Data._ID,
                 StructuredName.DISPLAY_NAME,
                 StructuredName.GIVEN_NAME
             ),
@@ -287,11 +286,9 @@ class ContactsRepository(private val context: Context) {
                 ) > 0
 
                 if (updated) {
-                    database?.activityLogDao()?.insertLog?(
-                        android.util.Log.d(
-                            "ContactsRepository",
-                            "Updated contact name for $normalizedNumber: '$existingDisplay' → '$newDisplayName'"
-                        )
+                    android.util.Log.d(
+                        "ContactsRepository",
+                        "Updated contact name for $normalizedNumber: '$existingDisplay' -> '$newDisplayName'"
                     )
                 }
                 return updated
