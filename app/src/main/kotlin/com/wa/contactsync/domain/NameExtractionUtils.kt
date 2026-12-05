@@ -100,37 +100,21 @@ object NameExtractionUtils {
         return null
     }
 
+    /**
+     * Deliberately conservative: arbitrary capitalised phrases inside a message
+     * ("God Romans" from a quoted verse, brand names, sentence starts) are NOT
+     * names and must never be guessed from content — that produced wrong contact
+     * names in real use. The only standalone case trusted is a message that is
+     * nothing but a name ("Sarah Connor" sent on its own). When a sender does not
+     * introduce themselves and their message is ordinary text, we return null
+     * here and the caller falls back to the WhatsApp display/push name from the
+     * notification extras or the on-screen "~Name" label (accessibility scanner).
+     */
     private fun extractStandaloneName(text: String): String? {
         val words = tokenRegex.findAll(text).map { it.value }.toList()
-
-        var best: String? = null
-        var bestScore = 0
-
-        for (start in words.indices) {
-            var runLength = 0
-            while (start + runLength < words.size &&
-                words[start + runLength].first().isUpperCase()
-            ) {
-                runLength++
-            }
-            if (runLength == 0) continue
-
-            for (count in minOf(runLength, 3) downTo 1) {
-                val candidate = words.subList(start, start + count).joinToString(" ")
-                val confident = confidentName(candidate) ?: continue
-                // Prefer longer, letter-rich candidates; a small bonus for
-                // mid-sentence starts, where capitalisation is a stronger signal
-                // than at the very start of a message.
-                val score = count * 10 + candidate.count { it.isLetter() } +
-                    if (start > 0) 5 else 0
-                if (score > bestScore) {
-                    bestScore = score
-                    best = confident
-                }
-            }
-        }
-
-        return best
+        if (words.size !in 1..3) return null
+        if (!words.all { it.first().isUpperCase() }) return null
+        return confidentName(words.joinToString(" "))
     }
 
     private fun confidentName(candidateRaw: String): String? {

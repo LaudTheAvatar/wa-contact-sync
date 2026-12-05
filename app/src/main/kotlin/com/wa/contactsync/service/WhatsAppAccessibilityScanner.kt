@@ -9,6 +9,7 @@ import com.wa.contactsync.data.ContactsRepository
 import com.wa.contactsync.data.entity.ActivityLogEntity
 import com.wa.contactsync.data.entity.AppSettingsEntity
 import com.wa.contactsync.data.entity.CapturedContactEntity
+import com.wa.contactsync.domain.NameExtractionUtils
 import com.wa.contactsync.domain.NotificationRules
 import com.wa.contactsync.domain.PhoneNumberUtils
 import kotlinx.coroutines.CoroutineScope
@@ -124,10 +125,17 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             if (normalized.count { it.isDigit() } < 7) continue
             if (!seenNumbers.add(normalized)) continue
 
-            // Find the best display/push name from the SAME row/header container:
-            // non-number text collected at (nearly) the same vertical position.
-            val nameFromSameRow = findNameFromSameRow(entry, texts)
+            // Name sources, in priority order. Random nearby message text must
+            // NEVER become a name (chat-list previews sit right under the number):
+            //  1. WhatsApp display/push name: the "~Name" label under the number
+            //     (unknown-sender card / contact-info), or "(~Name)" in the number.
+            //  2. A genuine header/contact-info label next to the number — only on
+            //     contact screens, never on the chat list.
+            //  3. A self-introduction ("im Sarah") in visible conversation text.
+            val nameFromSameRow = findPushNameFromSameRow(entry, texts)
                 ?: NotificationRules.extractPushName(text)
+                ?: if (looksLikeContactScreen) findNameFromSameRow(entry, texts) else null
+                ?: findIntroNameNear(entry, texts)
 
             val existingRow = database.contactDao().getContactByNumber(normalized)
             if (existingRow != null) {
@@ -164,9 +172,21 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             }
 
             val deviceContact = contactsRepository.findExistingContact(normalized)
-            // Use the name found from the same visual row, falling back to the number.
-            val displayName: String = deviceContact?.displayName
+            // A real (letter-bearing) device name wins; a number-only device name
+            // is upgraded with the on-screen WhatsApp display name when we have one.
+            val deviceRealName = deviceContact?.displayName
+                ?.takeIf { name -> name.any { it.isLetter() } }
+            if (deviceContact != null && deviceRealName == null && nameFromSameRow != null) {
+                contactsRepository.updateContactNameIfBetter(
+                    normalizedNumber = normalized,
+                    resolvedName = nameFromSameRow,
+                    prefix = settings.contactPrefix,
+                    usePrefix = settings.usePrefix
+                )
+            }
+            val displayName: String = deviceRealName
                 ?: nameFromSameRow
+                ?: deviceContact?.displayName
                 ?: normalized
             val status = if (deviceContact != null) "EXISTING" else "PENDING"
 
@@ -212,27 +232,82 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
      * separate [ScannedText] entries, so the WhatsApp display name sitting next to
      * a number on screen pairs with it here instead of the number being saved alone.
      */
-    private fun findNameFromSameRow(
+    /**
+     * WhatsApp's own display/push name is shown with a leading "~" directly under
+     * the number (unknown-sender card in chat, contact-info screen), e.g.
+     * "+1 (502) 701-4744" / "~FYP". This is the one explicit, trustworthy name
+     * signal on screen — it is returned (tilde stripped) whenever present,
+     * regardless of which screen type we are on.
+     */
+    private fun findPushNameFromSameRow(
         entry: ScannedText,
         texts: List<ScannedText>
     ): String? {
         for (other in texts) {
             if (other.text == entry.text) continue
             if (kotlin.math.abs(other.top - entry.top) > SAME_ROW_TOLERANCE_PX) continue
-
-            val candidate = other.text.trim()
-            if (candidate.length < 2) continue
-            // Skip the number entry itself and anything that is (or contains) a number.
-            if (PhoneNumberUtils.findPhoneNumber(candidate) != null) continue
-            if (PhoneNumberUtils.extractPhoneOnly(candidate) != null) continue
-            // Skip screen chrome labels that would otherwise win the pairing.
-            val lower = candidate.lowercase(Locale.ROOT)
-            if (CONTACT_SCREEN_MARKERS.any { lower.contains(it) }) continue
-            // A push name embedded in the number's own text, e.g. "(~Eleanor)".
-            NotificationRules.extractPushName(candidate)?.let { return it }
-            return candidate
+            val raw = other.text.trim()
+            if (!raw.startsWith("~")) continue
+            val cleaned = raw.removePrefix("~").trim()
+            if (cleaned.length in 2..40 &&
+                PhoneNumberUtils.findPhoneNumber(cleaned) == null
+            ) {
+                return cleaned
+            }
         }
         return null
+    }
+
+    /**
+     * Self-introduction ("im Sarah", "my name is ...") in visible conversation
+     * text near this number. Only precise intro patterns count — arbitrary
+     * capitalised words in messages are never treated as names.
+     */
+    private fun findIntroNameNear(
+        entry: ScannedText,
+        texts: List<ScannedText>
+    ): String? {
+        return texts
+            .filter { kotlin.math.abs(it.top - entry.top) <= INTRO_SEARCH_RADIUS_PX }
+            .sortedBy { kotlin.math.abs(it.top - entry.top) }
+            .firstNotNullOfOrNull { NameExtractionUtils.extractName(it.text) }
+    }
+
+    private fun findNameFromSameRow(
+        entry: ScannedText,
+        texts: List<ScannedText>
+    ): String? {
+        val sameRow = texts.filter { other ->
+            other.text != entry.text &&
+                kotlin.math.abs(other.top - entry.top) <= SAME_ROW_TOLERANCE_PX
+        }
+
+        // Closest short, non-number, non-chrome label to the number. Callers only
+        // use this on contact-info / header-card screens, where the label next to
+        // the number IS the WhatsApp display name — never on the chat list, where
+        // the text under a number is a message preview, not a name.
+        var best: String? = null
+        var bestDiff = Int.MAX_VALUE
+        for (other in sameRow) {
+            val candidate = other.text.trim().removePrefix("~").trim()
+            if (candidate.length !in 2..40) continue
+            if (PhoneNumberUtils.findPhoneNumber(candidate) != null) continue
+            if (PhoneNumberUtils.extractPhoneOnly(candidate) != null) continue
+            // A push name embedded in a label, e.g. "(~Eleanor)".
+            NotificationRules.extractPushName(candidate)?.let { return it }
+
+            val lower = candidate.lowercase(Locale.ROOT)
+            if (lower in SCREEN_CHROME_EXACT) continue
+            if (CONTACT_SCREEN_MARKERS.any { lower.contains(it) }) continue
+            if (SCREEN_CHROME_MARKERS.any { lower.contains(it) }) continue
+
+            val diff = kotlin.math.abs(other.top - entry.top)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                best = candidate
+            }
+        }
+        return best
     }
 
     override fun onInterrupt() {
@@ -250,12 +325,30 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
         /** Max vertical distance (px) for two visible texts to count as the same row. */
         const val SAME_ROW_TOLERANCE_PX = 150
 
+        /** Vertical window (px) around a number in which a self-introduction counts. */
+        const val INTRO_SEARCH_RADIUS_PX = 1500
+
         val CONTACT_SCREEN_MARKERS = listOf(
             "contact info",
             "business info",
             "view contact",
             "phone number",
             "about and phone"
+        )
+
+        /** Substrings that mark WhatsApp UI chrome, never a person's display name. */
+        val SCREEN_CHROME_MARKERS = listOf(
+            "safety tools",
+            "learn more",
+            "not a contact",
+            "no common groups",
+            "end-to-end encrypted",
+            "unread message"
+        )
+
+        /** Whole-label chrome (buttons / pills / hints) that must never become a name. */
+        val SCREEN_CHROME_EXACT = setOf(
+            "block", "add", "today", "message", "type a message"
         )
     }
 }

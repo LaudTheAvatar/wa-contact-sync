@@ -94,15 +94,19 @@ class NameExtractionUtilsTest {
     }
 
     @Test
-    fun testStandaloneCapitalizedName() {
-        // A standalone capitalized name in a sentence
+    fun testStandaloneCapitalizedNameInSentenceNotGuessed() {
+        // Names are NOT guessed from arbitrary capitalised words inside a
+        // sentence: that produced false names from verses/brands in real use.
+        // Mid-sentence names must come from a self-introduction (handled above)
+        // or from the WhatsApp display name via notification/scanner.
         val message = "Hello John how are you today?"
-        assertEquals("John", NameExtractionUtils.extractName(message))
+        assertNull(NameExtractionUtils.extractName(message))
     }
 
     @Test
-    fun testThreeWordName() {
-        val message = "Contact Richard Michael Davis"
+    fun testWholeMessageIsAName() {
+        // A message consisting of nothing but a title-cased name is trusted.
+        val message = "Richard Michael Davis"
         assertEquals("Richard Michael Davis", NameExtractionUtils.extractName(message))
     }
 
