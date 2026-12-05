@@ -38,12 +38,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val alreadyOnDevice = contactsRepo.findExistingContact(contact.normalizedNumber)
 
             if (alreadyOnDevice != null) {
+                // Already on the device: still upgrade a number-only device contact
+                // when we hold a real name, instead of silently skipping it.
+                val resolved = contact.displayName.takeIf { name -> name.any { it.isLetter() } }
+                val upgraded = resolved != null && contactsRepo.updateContactNameIfBetter(
+                    normalizedNumber = contact.normalizedNumber,
+                    resolvedName = resolved,
+                    prefix = currentSettings.contactPrefix,
+                    usePrefix = currentSettings.usePrefix
+                )
+                val finalDisplay = if (upgraded && resolved != null) {
+                    ExportBackupUtils.prefixedName(
+                        resolved,
+                        currentSettings.contactPrefix,
+                        currentSettings.usePrefix
+                    )
+                } else {
+                    alreadyOnDevice.displayName ?: contact.displayName
+                }
                 database.contactDao().updateContact(
-                    contact.copy(status = "EXISTING", nativeContactId = null)
+                    contact.copy(
+                        status = "EXISTING",
+                        nativeContactId = null,
+                        displayName = finalDisplay
+                    )
                 )
                 postEvent(
                     UiEvent.Message(
-                        "Already in device contacts: ${alreadyOnDevice.displayName ?: contact.normalizedNumber}"
+                        "Already in device contacts: $finalDisplay"
                     )
                 )
                 return@launch

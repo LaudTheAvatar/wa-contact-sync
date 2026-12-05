@@ -114,7 +114,13 @@ class ContactsRepository(private val context: Context) {
                 ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI).apply {
                     withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
                     withValue(ContactsContract.Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE)
+                    // GIVEN_NAME is essential: Samsung (and AOSP) ContactsProvider derives
+                    // the visible display name from the structured-name parts. A row with
+                    // only DISPLAY_NAME set is recomputed to an empty given name and the
+                    // contact falls back to showing the raw phone number (prefix included
+                    // in finalName would be lost). Set both.
                     withValue(StructuredName.DISPLAY_NAME, finalName)
+                    withValue(StructuredName.GIVEN_NAME, finalName)
                 }.build()
             )
 
@@ -141,7 +147,11 @@ class ContactsRepository(private val context: Context) {
     fun renameNativeContact(rawContactId: Long, newDisplayName: String): Boolean {
         return try {
             val values = ContentValues().apply {
+                // Set GIVEN_NAME alongside DISPLAY_NAME (see saveWithAccount): providers
+                // that recompute the display name from structured parts would otherwise
+                // fall back to the phone number and drop this rename.
                 put(StructuredName.DISPLAY_NAME, newDisplayName)
+                put(StructuredName.GIVEN_NAME, newDisplayName)
             }
             val selection = "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND " +
                 "${ContactsContract.Data.MIMETYPE} = ?"
@@ -222,13 +232,19 @@ class ContactsRepository(private val context: Context) {
      */
     fun updateContactNameIfBetter(
         normalizedNumber: String,
-        newDisplayName: String,
-        newGivenName: String?,
+        resolvedName: String,
+        prefix: String,
+        usePrefix: Boolean,
     ): Boolean {
         if (!hasContactsPermission()) return false
+        // Only a real name (contains a letter) can upgrade a number-only contact.
+        if (resolvedName.none { it.isLetter() }) return false
 
-        // Find the raw contact that matches this normalized number.
-        val rawContactId = findByNormalizedNumberInner(normalizedNumber)
+        val finalName = applyPrefix(resolvedName, prefix, usePrefix)
+        if (finalName.none { it.isLetter() }) return false
+
+        // Find a writable (non-WhatsApp-owned) raw contact holding this number.
+        val rawContactId = findWritableRawContactIdForNumber(normalizedNumber)
             ?: return false
 
         context.contentResolver.query(
@@ -243,83 +259,175 @@ class ContactsRepository(private val context: Context) {
             null
         )?.use { cursor ->
 
-            if (!cursor.moveToFirst()) return false
+            if (!cursor.moveToFirst()) {
+                // No StructuredName row exists for this raw contact yet: insert one
+                // with DISPLAY_NAME + GIVEN_NAME so it stops showing as a bare number.
+                val insertValues = ContentValues().apply {
+                    put(ContactsContract.Data.RAW_CONTACT_ID, rawContactId)
+                    put(ContactsContract.Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE)
+                    put(StructuredName.DISPLAY_NAME, finalName)
+                    put(StructuredName.GIVEN_NAME, finalName)
+                }
+                return context.contentResolver.insert(
+                    ContactsContract.Data.CONTENT_URI,
+                    insertValues
+                ) != null
+            }
 
             val existingDisplay = cursor.getString(
                 cursor.getColumnIndexOrThrow(StructuredName.DISPLAY_NAME)
             )
-            val existingGiven = cursor.getString(
-                cursor.getColumnIndexOrThrow(StructuredName.GIVEN_NAME)
-            )
 
-            // Decide if the new name is "better":
-            // - No existing name → always update
-            // - Existing name is number‑only → update
-            // - New name is longer or more descriptive → update
-            val existingIsNumberOnly =
-                existingDisplay != null &&
-                existingDisplay.all { it.isDigit() || it == ' ' || it == '-' || it == '.' }
-
-            val newIsBetter = existingDisplay.isNullOrBlank() ||
-                existingIsNumberOnly ||
-                newDisplayName.length > existingDisplay.length
-
-            if (newIsBetter) {
-                val values = ContentValues().apply {
-                    put(StructuredName.DISPLAY_NAME, newDisplayName)
-                    if (newGivenName != null) {
-                        put(StructuredName.GIVEN_NAME, newGivenName)
-                    }
-                }
-                val updateSelection =
-                    "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND " +
-                        "${ContactsContract.Data.MIMETYPE} = ?"
-                val updateArgs = arrayOf(
-                    rawContactId.toString(),
-                    StructuredName.CONTENT_ITEM_TYPE
-                )
-                val updated = context.contentResolver.update(
-                    ContactsContract.Data.CONTENT_URI,
-                    values,
-                    updateSelection,
-                    updateArgs
-                ) > 0
-
-                if (updated) {
-                    android.util.Log.d(
-                        "ContactsRepository",
-                        "Updated contact name for $normalizedNumber: '$existingDisplay' -> '$newDisplayName'"
-                    )
-                }
-                return updated
+            // Only upgrade a weak current name (blank / the number itself /
+            // prefix+number / digits only). A real name the user set in the
+            // Contacts app is never overwritten.
+            if (!isWeakCurrentName(existingDisplay, normalizedNumber, prefix, usePrefix)) {
+                return false
             }
-            return false
+            if (existingDisplay == finalName) return false
+
+            val ops = arrayListOf(
+                ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
+                    .apply {
+                        withSelection(
+                            "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND " +
+                                "${ContactsContract.Data.MIMETYPE} = ?",
+                            arrayOf(
+                                rawContactId.toString(),
+                                StructuredName.CONTENT_ITEM_TYPE
+                            )
+                        )
+                        withValue(StructuredName.DISPLAY_NAME, finalName)
+                        withValue(StructuredName.GIVEN_NAME, finalName)
+                    }
+                    .build()
+            )
+            val results = context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            val updated = results.isNotEmpty()
+
+            if (updated) {
+                android.util.Log.d(
+                    "ContactsRepository",
+                    "Updated contact name for $normalizedNumber: '$existingDisplay' -> '$finalName'"
+                )
+            }
+            return updated
         }
         return false
     }
 
-    /** Internal helper: look up the raw-contact id for a normalized number. */
-    private fun findByNormalizedNumberInner(
-            normalizedNumber: String
-        ): Long? {
-            if (!hasContactsPermission()) return null
-            val uri = Uri.withAppendedPath(
-                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                Uri.encode(normalizedNumber)
-            )
-            val projection = arrayOf(ContactsContract.PhoneLookup._ID)
-            return try {
-                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        cursor.getLong(cursor.getColumnIndexOrThrow(ContactsContract.PhoneLookup._ID))
-                    } else {
-                        null
+    /** Applies the user's prefix exactly once (no double-prefixing). */
+    private fun applyPrefix(name: String, prefix: String, usePrefix: Boolean): String {
+        val base = name.trim()
+        return if (usePrefix && prefix.isNotBlank() && !base.startsWith(prefix)) {
+            "$prefix$base"
+        } else {
+            base
+        }
+    }
+
+    /**
+     * True when [current] carries no real name yet: blank, the number itself,
+     * prefix+number, or digits/punctuation only.
+     */
+    private fun isWeakCurrentName(
+        current: String?,
+        normalizedNumber: String,
+        prefix: String,
+        usePrefix: Boolean
+    ): Boolean {
+        if (current.isNullOrBlank()) return true
+        var name = current.trim()
+        if (usePrefix && prefix.isNotBlank() && name.startsWith(prefix)) {
+            name = name.removePrefix(prefix).trim()
+        }
+        if (name == normalizedNumber) return true
+        return name.none { it.isLetter() }
+    }
+
+    /**
+     * Finds the RAW_CONTACT_ID of a writable raw contact holding [normalizedNumber].
+     *
+     * Queries Phone data rows directly. (The previous lookup used
+     * PhoneLookup._ID — a CONTACT id — as if it were a RAW_CONTACT_ID, so it
+     * almost never matched the StructuredName row it meant to update.)
+     * WhatsApp-owned raw contacts (account type com.whatsapp*) are skipped:
+     * they are read-only mirrors we cannot rename.
+     */
+    private fun findWritableRawContactIdForNumber(normalizedNumber: String): Long? {
+        if (!hasContactsPermission()) return null
+
+        val candidateRawIds = mutableListOf<Long>()
+        val projection = arrayOf(
+            ContactsContract.Data.RAW_CONTACT_ID,
+            Phone.NUMBER,
+            Phone.NORMALIZED_NUMBER
+        )
+
+        fun collect(selection: String, args: Array<String>) {
+            try {
+                context.contentResolver.query(
+                    ContactsContract.Data.CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val rawId = cursor.getLong(0)
+                        val storedNormalized = cursor.getString(2)
+                        val storedNumber = cursor.getString(1)
+                        val matches =
+                            (!storedNormalized.isNullOrBlank() && storedNormalized == normalizedNumber) ||
+                                (!storedNumber.isNullOrBlank() &&
+                                    PhoneNumberUtils.normalize(storedNumber) == normalizedNumber)
+                        if (matches && rawId !in candidateRawIds) candidateRawIds.add(rawId)
                     }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-                null
             }
+        }
+
+        // Fast path: rows carrying a NORMALIZED_NUMBER.
+        collect(
+            "${ContactsContract.Data.MIMETYPE} = ? AND ${Phone.NORMALIZED_NUMBER} = ?",
+            arrayOf(Phone.CONTENT_ITEM_TYPE, normalizedNumber)
+        )
+        // Fallback: scan all phone rows (covers contacts saved without NORMALIZED_NUMBER).
+        if (candidateRawIds.isEmpty()) {
+            collect(
+                "${ContactsContract.Data.MIMETYPE} = ?",
+                arrayOf(Phone.CONTENT_ITEM_TYPE)
+            )
+        }
+        if (candidateRawIds.isEmpty()) return null
+
+        // Prefer the first candidate not owned by WhatsApp.
+        for (rawId in candidateRawIds) {
+            val accountType = queryRawAccountType(rawId)
+            if (accountType != "com.whatsapp" && accountType != "com.whatsapp.w4b") {
+                return rawId
+            }
+        }
+        return null
+    }
+
+    private fun queryRawAccountType(rawContactId: Long): String? {
+        return try {
+            context.contentResolver.query(
+                RawContacts.CONTENT_URI,
+                arrayOf(RawContacts.ACCOUNT_TYPE),
+                "${RawContacts._ID} = ?",
+                arrayOf(rawContactId.toString()),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
     }
 
     fun requestSync(accountName: String?) {

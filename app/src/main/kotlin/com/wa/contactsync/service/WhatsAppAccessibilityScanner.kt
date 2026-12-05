@@ -132,8 +132,32 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             val existingRow = database.contactDao().getContactByNumber(normalized)
             if (existingRow != null) {
                 if (existingRow.status != "EXISTING") {
+                    // Upgrade a number-only stored record (and its linked device
+                    // contact, if any) when the screen pairing found a real name.
+                    val improved = nameFromSameRow?.takeIf {
+                        existingRow.displayName.none { ch -> ch.isLetter() }
+                    }
+                    if (improved != null && existingRow.nativeContactId != null) {
+                        contactsRepository.renameNativeContact(
+                            existingRow.nativeContactId,
+                            com.wa.contactsync.domain.ExportBackupUtils.prefixedName(
+                                improved, settings.contactPrefix, settings.usePrefix
+                            )
+                        )
+                    } else if (improved != null) {
+                        contactsRepository.updateContactNameIfBetter(
+                            normalizedNumber = normalized,
+                            resolvedName = improved,
+                            prefix = settings.contactPrefix,
+                            usePrefix = settings.usePrefix
+                        )
+                    }
                     database.contactDao().updateContact(
-                        existingRow.copy(lastActivityTime = System.currentTimeMillis())
+                        existingRow.copy(
+                            displayName = improved ?: existingRow.displayName,
+                            pushName = nameFromSameRow ?: existingRow.pushName,
+                            lastActivityTime = System.currentTimeMillis()
+                        )
                     )
                 }
                 continue

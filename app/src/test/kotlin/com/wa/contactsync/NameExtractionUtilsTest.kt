@@ -112,4 +112,41 @@ class NameExtractionUtilsTest {
         val message = "Contact a an the"
         assertNull(NameExtractionUtils.extractName(message))
     }
+
+    @Test
+    fun testExtractLowercaseIm() {
+        // Lowercase self-introductions are title-cased, not rejected.
+        assertEquals("Tunde", NameExtractionUtils.extractName("im tunde"))
+    }
+
+    @Test
+    fun testExtractLowercaseContractionWithEmoji() {
+        assertEquals("Sarah", NameExtractionUtils.extractName("i'm sarah \uD83D\uDE0A"))
+    }
+
+    @Test
+    fun testExtractLowercaseMyNameIs() {
+        assertEquals("Kemi", NameExtractionUtils.extractName("my name is kemi"))
+    }
+
+    @Test
+    fun testExtractLowercaseThisIs() {
+        assertEquals("Ade", NameExtractionUtils.extractName("this is ade, from lagos"))
+    }
+
+    @Test
+    fun testExtractLowercaseCallMe() {
+        assertEquals("Zaynab", NameExtractionUtils.extractName("please call me zaynab"))
+    }
+
+    @Test
+    fun testExtractItsLowercase() {
+        assertEquals("Femi", NameExtractionUtils.extractName("its femi here"))
+    }
+
+    @Test
+    fun testLowercaseFillerStillRejected() {
+        assertNull(NameExtractionUtils.extractName("i am interested in the offer"))
+        assertNull(NameExtractionUtils.extractName("this is fine"))
+    }
 }

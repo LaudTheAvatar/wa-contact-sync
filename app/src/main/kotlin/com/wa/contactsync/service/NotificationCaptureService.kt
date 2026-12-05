@@ -9,6 +9,7 @@ import com.wa.contactsync.data.ContactsRepository
 import com.wa.contactsync.data.entity.ActivityLogEntity
 import com.wa.contactsync.data.entity.AppSettingsEntity
 import com.wa.contactsync.data.entity.CapturedContactEntity
+import com.wa.contactsync.domain.ExportBackupUtils
 import com.wa.contactsync.domain.NameExtractionUtils
 import com.wa.contactsync.domain.NotificationRules
 import com.wa.contactsync.domain.PhoneNumberUtils
@@ -78,14 +79,45 @@ class NotificationCaptureService : NotificationListenerService() {
         val existingRow = database.contactDao().getContactByNumber(normalized)
         val deviceContact = contactsRepository.findExistingContact(normalized)
 
+        // Resolve the best available name once, from every source, BEFORE branching:
+        // message self-introduction > notification extras > WhatsApp push name.
+        val smartName = if (settings.smartNamingEnabled) {
+            NameExtractionUtils.extractName(parsed.messageText)
+        } else {
+            null
+        }
+        val extrasName = extrasDisplayName(parsed)
+        val pushName = cleanNameCandidate(parsed.pushName)
+            ?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+        val resolvedName = smartName ?: extrasName ?: pushName
+
         if (deviceContact != null) {
+            // The number already exists in device contacts. Do NOT blindly skip:
+            // if we now have a real name and the device contact is still
+            // number-only (or prefix+number), upgrade it in place.
+            var action = "SKIPPED"
+            var upgradedName: String? = null
+            if (resolvedName != null && contactsRepository.updateContactNameIfBetter(
+                    normalizedNumber = normalized,
+                    resolvedName = resolvedName,
+                    prefix = settings.contactPrefix,
+                    usePrefix = settings.usePrefix
+                )
+            ) {
+                upgradedName = ExportBackupUtils.prefixedName(
+                    resolvedName, settings.contactPrefix, settings.usePrefix
+                )
+                action = "UPDATED"
+            }
+            val finalName = upgradedName ?: deviceContact.displayName ?: resolvedName ?: normalized
+
             if (existingRow == null) {
                 val existingEntity = CapturedContactEntity(
                     phoneNumber = parsed.rawPhoneNumber,
                     normalizedNumber = normalized,
-                    displayName = deviceContact.displayName ?: normalized,
-                    extractedName = null,
-                    pushName = parsed.pushName,
+                    displayName = finalName,
+                    extractedName = smartName,
+                    pushName = pushName,
                     source = sourceLabel(parsed),
                     status = "EXISTING",
                     googleAccount = settings.selectedGoogleAccount
@@ -104,22 +136,27 @@ class NotificationCaptureService : NotificationListenerService() {
                 database.contactDao().updateContact(
                     existingRow.copy(
                         status = "EXISTING",
+                        displayName = upgradedName ?: existingRow.displayName,
+                        pushName = pushName ?: existingRow.pushName,
+                        extractedName = smartName ?: existingRow.extractedName,
                         lastActivityTime = System.currentTimeMillis()
                     )
                 )
             }
+            logDiagnostics(parsed, settings, pushName, smartName, finalName, action)
             return
         }
 
         if (existingRow != null) {
             if (existingRow.status == "EXISTING") {
                 // The device contact was deleted after we marked it as existing.
-                val revivedName = buildDisplayName(parsed, settings)
+                val revivedName = resolvedName ?: normalized
                 database.contactDao().updateContact(
                     existingRow.copy(
                         status = "PENDING",
                         displayName = revivedName,
-                        pushName = parsed.pushName,
+                        pushName = pushName,
+                        extractedName = smartName ?: existingRow.extractedName,
                         lastActivityTime = System.currentTimeMillis()
                     )
                 )
@@ -130,39 +167,50 @@ class NotificationCaptureService : NotificationListenerService() {
                         type = "WARNING"
                     )
                 )
+                logDiagnostics(parsed, settings, pushName, smartName, revivedName, "UPDATED")
             } else {
+                // Known to us but not (or no longer) on the device as found.
+                // A later message may finally carry a name: upgrade the stored
+                // record AND the device contact instead of only touching the time.
+                var action = "SKIPPED"
+                var dbName = existingRow.displayName
+                val improved = resolvedName?.takeIf {
+                    isWeakName(existingRow.displayName, normalized, settings)
+                }
+                if (improved != null) {
+                    val prefixed = ExportBackupUtils.prefixedName(
+                        improved, settings.contactPrefix, settings.usePrefix
+                    )
+                    if (existingRow.nativeContactId != null) {
+                        contactsRepository.renameNativeContact(existingRow.nativeContactId, prefixed)
+                    } else {
+                        contactsRepository.updateContactNameIfBetter(
+                            normalizedNumber = normalized,
+                            resolvedName = improved,
+                            prefix = settings.contactPrefix,
+                            usePrefix = settings.usePrefix
+                        )
+                    }
+                    dbName = improved
+                    action = "UPDATED"
+                }
                 database.contactDao().updateContact(
-                    existingRow.copy(lastActivityTime = System.currentTimeMillis())
+                    existingRow.copy(
+                        displayName = dbName,
+                        pushName = pushName ?: existingRow.pushName,
+                        extractedName = smartName ?: existingRow.extractedName,
+                        lastActivityTime = System.currentTimeMillis()
+                    )
                 )
+                logDiagnostics(parsed, settings, pushName, smartName, dbName, action)
             }
             return
         }
 
-        val smartName = if (settings.smartNamingEnabled) {
-            NameExtractionUtils.extractName(parsed.messageText)
-        } else {
-            null
-        }
-
-        // Extract the WhatsApp display/push name from notification extras when the
-        // message text itself contains no name. WhatsApp exposes the sender's name
-        // via the conversation title / title / sub-text even when the body is plain.
-        val extrasName = extrasDisplayName(parsed)
-
-        val pushName = cleanNameCandidate(parsed.pushName)
-            ?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
-        // Priority: name from message text > notification extras > push name > number.
-        val displayName = smartName ?: extrasName ?: pushName ?: normalized
-
-        database.activityLogDao().insertLog(
-            ActivityLogEntity(
-                title = "Name resolution diagnostics",
-                description = "rawTitle=${parsed.rawTitle.orEmpty()};" +
-                    "rawSubText=${parsed.rawSubText.orEmpty()};pushName=$pushName;" +
-                    "msgName=$smartName;finalName=$displayName;action=INSERTED",
-                type = "INFO"
-            )
-        )
+        // Brand-new number: priority is name-from-message > extras > push > number.
+        // The prefix is applied inside saveContactToDevice (and therefore also
+        // covers this number-only fallback: "WA - +234...").
+        val displayName = resolvedName ?: normalized
 
         val entity = CapturedContactEntity(
             phoneNumber = parsed.rawPhoneNumber,
@@ -175,7 +223,11 @@ class NotificationCaptureService : NotificationListenerService() {
             googleAccount = settings.selectedGoogleAccount
         )
         val contactId = database.contactDao().insertContact(entity)
-        if (contactId <= 0L) return
+        if (contactId <= 0L) {
+            logDiagnostics(parsed, settings, pushName, smartName, displayName, "SKIPPED")
+            return
+        }
+        logDiagnostics(parsed, settings, pushName, smartName, displayName, "INSERTED")
 
         database.activityLogDao().insertLog(
             ActivityLogEntity(
@@ -264,6 +316,54 @@ class NotificationCaptureService : NotificationListenerService() {
         val pushName = cleanNameCandidate(parsed.pushName)
             ?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
         return smartName ?: extrasDisplayName(parsed) ?: pushName ?: parsed.normalizedPhoneNumber
+    }
+
+    /**
+     * One detailed Activity Log entry per processed notification, showing the exact
+     * values at every stage of name resolution:
+     * Title=[...] | Conv=[...] | Sub=[...] | Msg=[...] | Senders=[...] |
+     * PushName=[...] | MsgName=[...] | Prefix=[...] | Final=[...] | DBAction=[...]
+     */
+    private suspend fun logDiagnostics(
+        parsed: WhatsAppNotificationParser.ParsedNotification,
+        settings: AppSettingsEntity,
+        pushName: String?,
+        msgName: String?,
+        finalName: String,
+        action: String
+    ) {
+        database.activityLogDao().insertLog(
+            ActivityLogEntity(
+                title = "Name resolution diagnostics",
+                description = "Title=[${parsed.rawTitle.orEmpty()}] | " +
+                    "Conv=[${parsed.conversationTitle.orEmpty()}] | " +
+                    "Sub=[${parsed.rawSubText.orEmpty()}] | " +
+                    "Msg=[${parsed.messageText}] | " +
+                    "Senders=[${parsed.senderNames.joinToString("; ")}] | " +
+                    "PushName=[${pushName.orEmpty()}] | " +
+                    "MsgName=[${msgName.orEmpty()}] | " +
+                    "Prefix=[${settings.contactPrefix}] | " +
+                    "Final=[${finalName}] | DBAction=[$action]",
+                type = "INFO"
+            )
+        )
+    }
+
+    /** True when [name] carries no real name yet (blank / number / prefix+number). */
+    private fun isWeakName(
+        name: String?,
+        normalized: String,
+        settings: AppSettingsEntity
+    ): Boolean {
+        if (name.isNullOrBlank()) return true
+        var candidate = name.trim()
+        if (settings.usePrefix && settings.contactPrefix.isNotBlank() &&
+            candidate.startsWith(settings.contactPrefix)
+        ) {
+            candidate = candidate.removePrefix(settings.contactPrefix).trim()
+        }
+        if (candidate == normalized) return true
+        return candidate.none { it.isLetter() }
     }
 
     /**

@@ -20,6 +20,8 @@ object WhatsAppNotificationParser {
 
     private const val EXTRA_IS_GROUP_CONVERSATION = "android.isGroupConversation"
 
+    private val TIME_LIKE = Regex("""^\d{1,2}:\d{2}.*""")
+
     data class ParsedNotification(
         val packageName: String,
         val rawPhoneNumber: String,
@@ -30,7 +32,9 @@ object WhatsAppNotificationParser {
         val rawTitle: String? = null,
         val conversationTitle: String? = null,
         val rawSubText: String? = null,
-        val bigText: String? = null
+        val bigText: String? = null,
+        /** Every raw sender string seen (MessagingStyle Person names / bundle senders). */
+        val senderNames: List<String> = emptyList()
     )
 
     fun parse(sbn: StatusBarNotification): ParsedNotification? {
@@ -50,6 +54,11 @@ object WhatsAppNotificationParser {
         val messageTexts = mutableListOf<String>()
         parseMessages(extras.getParcelableArray(Notification.EXTRA_MESSAGES), senderNames, messageTexts)
 
+        // Note: MessagingStyle.extractMessagingStyleFromNotification is a hidden
+        // (non-SDK) API, so sender Persons are read from the EXTRA_MESSAGES bundles
+        // in parseMessages below, handling every sender representation WhatsApp and
+        // the framework have used across API levels.
+
         val identityCandidates = buildList {
             title?.let(::add)
             addAll(senderNames)
@@ -65,12 +74,14 @@ object WhatsAppNotificationParser {
 
         val pushName = NotificationRules.extractPushName(title)
             ?: senderNames.asSequence()
-                .map { it.trim() }
+                .map { it.trim().removePrefix("~").trim() }
                 .firstOrNull { name ->
                     name.isNotBlank() &&
                         !name.equals("You", ignoreCase = true) &&
                         !name.equals("WhatsApp", ignoreCase = true) &&
-                        PhoneNumberUtils.findPhoneNumber(name) == null
+                        !name.equals(normalized, ignoreCase = true) &&
+                        PhoneNumberUtils.findPhoneNumber(name) == null &&
+                        !TIME_LIKE.matches(name)
                 }
 
         val messageText = (listOf(text) + messageTexts)
@@ -87,7 +98,8 @@ object WhatsAppNotificationParser {
             rawTitle = title,
             conversationTitle = conversationTitle,
             rawSubText = subText,
-            bigText = bigText
+            bigText = bigText,
+            senderNames = senderNames.distinct()
         )
     }
 
@@ -101,8 +113,13 @@ object WhatsAppNotificationParser {
             val bundle = parcelable as? Bundle ?: continue
             bundle.getCharSequence("text")?.toString()?.takeIf { it.isNotBlank() }?.let(texts::add)
 
+            // Sender representations vary by API level and sender app:
+            //  - "sender_person": Person parcelable (MessagingStyle.Message, API 28+)
+            //  - "sender": Person parcelable OR plain CharSequence name (older style)
+            // Read the raw values and safe-cast so neither form throws or is missed.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val person = bundle.getParcelable<Person>("sender_person")
+                val person = (bundle.get("sender_person") as? Person)
+                    ?: (bundle.get("sender") as? Person)
                 if (person != null) {
                     person.name?.toString()?.takeIf { it.isNotBlank() }?.let(names::add)
                     person.uri?.let { uri ->
@@ -114,7 +131,9 @@ object WhatsAppNotificationParser {
                     }
                 }
             }
-            bundle.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }?.let(names::add)
+            (bundle.get("sender") as? CharSequence)?.toString()
+                ?.takeIf { it.isNotBlank() }
+                ?.let(names::add)
         }
     }
 }

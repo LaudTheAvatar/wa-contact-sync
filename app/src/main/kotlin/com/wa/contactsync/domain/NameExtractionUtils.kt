@@ -17,7 +17,7 @@ import java.util.Locale
 object NameExtractionUtils {
 
     private val introPattern = Regex(
-        """(?i)\b(?:my name is|my name's|i am|i'm|im|this is|call me|you can call me|you may call me|they call me)\s+([\p{L}][\p{L}'’.\-]*(?:\s+[\p{L}][\p{L}'’.\-]*){0,2})"""
+        """(?i)\b(?:my name is|my name's|i am|i'm|im|this is|call me|you can call me|you may call me|they call me|it's|its)\s+([\p{L}][\p{L}'’.\-]*(?:\s+[\p{L}][\p{L}'’.\-]*){0,2})"""
     )
 
     private val nameIsPattern = Regex(
@@ -44,7 +44,7 @@ object NameExtractionUtils {
         "him", "hers", "ours", "am", "is", "are", "was", "were", "be", "been",
         "being", "do", "does", "did", "can", "could", "will", "would", "shall",
         "should", "may", "might", "how", "what", "where", "when", "why", "help",
-        "price", "cost"
+        "price", "cost", "value"
     )
 
     private val monthNames = setOf(
@@ -152,9 +152,17 @@ object NameExtractionUtils {
         if (words.any { it.lowercase(Locale.ROOT) in dayNames }) return null
         if (words.any { it.length < 2 }) return null
 
-        // Title-case words only: a lowercase candidate is conversational text, not a name.
-        if (!words.all { word -> word.firstOrNull()?.isUpperCase() == true }) return null
-
-        return candidate
+        // Lowercase self-introductions are real names too ("im tunde", "i'm sarah"):
+        // title-case the result instead of rejecting it. Conversational filler is
+        // already rejected above by the word lists, so casing alone is not a signal
+        // we still need. ALL-CAPS words are normalised ("SARAH" -> "Sarah") while
+        // mixed-case names keep their internal capitals ("McDonald" stays intact).
+        return words.joinToString(" ") { word ->
+            if (word.all { it.isUpperCase() } && word.length > 1) {
+                word.first().uppercaseChar() + word.drop(1).lowercase(Locale.ROOT)
+            } else {
+                word.replaceFirstChar { it.uppercaseChar() }
+            }
+        }
     }
 }
