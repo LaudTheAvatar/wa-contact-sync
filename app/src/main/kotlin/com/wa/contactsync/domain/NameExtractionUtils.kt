@@ -46,8 +46,26 @@ object NameExtractionUtils {
                 val rawCandidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
                 if (rawCandidate.isEmpty()) continue
 
-                val words = rawCandidate.split(Regex("\\s+")).filter { it.isNotBlank() }
-                for (count in words.size downTo 1) {
+                // Names do not cross sentence boundaries or punctuation.
+                val segments = rawCandidate.split(Regex("(?<=[.!?,;:])|\\s+"))
+                val words = mutableListOf<String>()
+                for (segment in segments) {
+                    val trimmed = segment.trim()
+                    if (trimmed.isEmpty()) continue
+                    
+                    // If this segment contains sentence-ending punctuation, we take the word
+                    // part and then stop looking for further words in this match.
+                    val hasPunctuation = trimmed.any { it in ".!?,;:" }
+                    val cleanWord = trimmed.filter { it.isLetter() || it == '-' || it == '\'' || it == '’' }
+                    
+                    if (cleanWord.isNotBlank()) {
+                        words.add(cleanWord)
+                    }
+                    if (hasPunctuation) break
+                }
+
+                // Try progressively smaller word combinations (3, then 2, then 1 word).
+                for (count in minOf(words.size, 3) downTo 1) {
                     val candidate = words.take(count).joinToString(" ")
                     if (isConfidentName(candidate)) return candidate
                 }
