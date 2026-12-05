@@ -153,4 +153,25 @@ class NameExtractionUtilsTest {
         assertNull(NameExtractionUtils.extractName("i am interested in the offer"))
         assertNull(NameExtractionUtils.extractName("this is fine"))
     }
+
+    @Test
+    fun testSelfIntroOnlyRejectsUiLabels() {
+        // Regression: scanner intro search over visible UI labels adopted
+        // timestamps/buttons/row titles ("Yesterday", "Back") as contact names.
+        // Self-intro extraction must never do standalone guessing.
+        assertNull(NameExtractionUtils.extractSelfIntroName("Yesterday"))
+        assertNull(NameExtractionUtils.extractSelfIntroName("Back"))
+        assertNull(NameExtractionUtils.extractSelfIntroName("Meta Business Agent"))
+        assertNull(NameExtractionUtils.extractSelfIntroName("Sarah Connor"))
+    }
+
+    @Test
+    fun testSelfIntroOnlyExtractsIntros() {
+        assertEquals("Tunde", NameExtractionUtils.extractSelfIntroName("im tunde"))
+        assertEquals(
+            "Sarah",
+            NameExtractionUtils.extractSelfIntroName("my name is sarah, nice to meet you")
+        )
+        assertNull(NameExtractionUtils.extractSelfIntroName("how did you get my number"))
+    }
 }

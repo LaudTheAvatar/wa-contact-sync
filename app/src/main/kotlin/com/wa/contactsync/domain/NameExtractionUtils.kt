@@ -69,6 +69,21 @@ object NameExtractionUtils {
         return extractStandaloneName(messageText)
     }
 
+    /**
+     * Self-introductions only ("im Sarah", "my name is ...", "call me ...") —
+     * NO standalone whole-text guessing. For the accessibility scanner, where
+     * every visible UI label (timestamps like "Yesterday", the "Back" button,
+     * neighbouring row titles) is a candidate text: standalone extraction over
+     * UI labels invented names in real use. Conversation bubbles are the only
+     * texts this should run over, and even there only intro patterns count.
+     */
+    fun extractSelfIntroName(messageText: String): String? {
+        if (messageText.isBlank()) return null
+
+        extractFromPattern(introPattern, messageText)?.let { return it }
+        return extractFromPattern(nameIsPattern, messageText)
+    }
+
     private fun extractFromPattern(pattern: Regex, text: String): String? {
         val rawCandidate = pattern.find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
         if (rawCandidate.isEmpty()) return null

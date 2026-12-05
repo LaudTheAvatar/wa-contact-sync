@@ -114,6 +114,21 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
         }
         val headerLimit = (screenHeight * HEADER_FRACTION).toInt()
 
+        // The chat list shows many numbers at once, each with a message preview
+        // underneath it. Pairing previews with numbers invented names in real
+        // use, so on a chat-list-like screen we capture numbers only — names
+        // come later from an opened chat (display label / self-introduction).
+        val phoneEntryCount = texts.count { PhoneNumberUtils.extractPhoneOnly(it.text) != null }
+        val looksLikeChatList = !looksLikeContactScreen && phoneEntryCount > 1
+
+        // An opened conversation shows the message-input hint ("Message").
+        // Self-introductions are only searched there: on the chat list every
+        // other text near a number is someone else's preview/timestamp/title.
+        val looksLikeConversation = texts.any {
+            val t = it.text.trim()
+            t == "Message" || t == "Type a message"
+        }
+
         val seenNumbers = mutableSetOf<String>()
         var capturedCount = 0
 
@@ -125,45 +140,45 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             if (normalized.count { it.isDigit() } < 7) continue
             if (!seenNumbers.add(normalized)) continue
 
-            // Name sources, in priority order. Random nearby message text must
-            // NEVER become a name (chat-list previews sit right under the number):
-            //  1. WhatsApp display/push name: the "~Name" label under the number
-            //     (unknown-sender card / contact-info), or "(~Name)" in the number.
-            //  2. A genuine header/contact-info label next to the number — only on
-            //     contact screens, never on the chat list.
-            //  3. A self-introduction ("im Sarah") in visible conversation text.
-            val nameFromSameRow = findPushNameFromSameRow(entry, texts)
-                ?: NotificationRules.extractPushName(text)
-                ?: if (looksLikeContactScreen) findNameFromSameRow(entry, texts) else null
-                ?: findIntroNameNear(entry, texts)
-
             val existingRow = database.contactDao().getContactByNumber(normalized)
-            if (existingRow != null) {
-                if (existingRow.status != "EXISTING") {
-                    // Upgrade a number-only stored record (and its linked device
-                    // contact, if any) when the screen pairing found a real name.
-                    val improved = nameFromSameRow?.takeIf {
-                        existingRow.displayName.none { ch -> ch.isLetter() }
-                    }
-                    if (improved != null && existingRow.nativeContactId != null) {
-                        contactsRepository.renameNativeContact(
-                            existingRow.nativeContactId,
-                            com.wa.contactsync.domain.ExportBackupUtils.prefixedName(
-                                improved, settings.contactPrefix, settings.usePrefix
+            val deviceContact = contactsRepository.findExistingContact(normalized)
+
+            // Already saved on this device: STOP. Never derive a name from the
+            // screen, never rename it. Just record existence using the device
+            // contact's own name so the number is not captured again as new.
+            if (deviceContact != null) {
+                val deviceName = deviceContact.displayName ?: normalized
+                if (existingRow == null) {
+                    val entity = CapturedContactEntity(
+                        phoneNumber = rawNumber,
+                        normalizedNumber = normalized,
+                        displayName = deviceName,
+                        extractedName = null,
+                        pushName = null,
+                        source = if (packageName == "com.whatsapp.w4b") {
+                            "WhatsApp Business Scanner"
+                        } else {
+                            "WhatsApp Scanner"
+                        },
+                        status = "EXISTING",
+                        googleAccount = settings.selectedGoogleAccount
+                    )
+                    val inserted = database.contactDao().insertContact(entity)
+                    if (inserted > 0) {
+                        database.activityLogDao().insertLog(
+                            ActivityLogEntity(
+                                title = "Existing contact skipped",
+                                description = "$deviceName ($normalized) is already in device contacts",
+                                type = "INFO"
                             )
                         )
-                    } else if (improved != null) {
-                        contactsRepository.updateContactNameIfBetter(
-                            normalizedNumber = normalized,
-                            resolvedName = improved,
-                            prefix = settings.contactPrefix,
-                            usePrefix = settings.usePrefix
-                        )
+                        capturedCount++
                     }
+                } else if (existingRow.status == "PENDING" || existingRow.status == "FAILED") {
                     database.contactDao().updateContact(
                         existingRow.copy(
-                            displayName = improved ?: existingRow.displayName,
-                            pushName = nameFromSameRow ?: existingRow.pushName,
+                            status = "EXISTING",
+                            displayName = deviceName,
                             lastActivityTime = System.currentTimeMillis()
                         )
                     )
@@ -171,24 +186,54 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
                 continue
             }
 
-            val deviceContact = contactsRepository.findExistingContact(normalized)
-            // A real (letter-bearing) device name wins; a number-only device name
-            // is upgraded with the on-screen WhatsApp display name when we have one.
-            val deviceRealName = deviceContact?.displayName
-                ?.takeIf { name -> name.any { it.isLetter() } }
-            if (deviceContact != null && deviceRealName == null && nameFromSameRow != null) {
-                contactsRepository.updateContactNameIfBetter(
-                    normalizedNumber = normalized,
-                    resolvedName = nameFromSameRow,
-                    prefix = settings.contactPrefix,
-                    usePrefix = settings.usePrefix
-                )
+            // From here the number is NOT in device contacts. Name sources, in
+            // priority order — random nearby message text is NEVER a name:
+            //  1. WhatsApp display/push name: the "~Name" label under the number
+            //     (unknown-sender card / contact-info), or "(~Name)" in the number.
+            //  2. A genuine header/contact-info label next to the number — only on
+            //     contact screens (null on the chat list and in plain chats).
+            //  3. A self-introduction ("im Sarah") in visible conversation text —
+            //     only in an opened chat, never from chat-list previews.
+            val nameFromSameRow = if (looksLikeChatList) {
+                null
+            } else {
+                findPushNameFromSameRow(entry, texts)
+                    ?: NotificationRules.extractPushName(text)
+                    ?: if (looksLikeContactScreen) findNameFromSameRow(entry, texts) else null
+                    ?: if (!looksLikeContactScreen && looksLikeConversation) {
+                        findIntroNameNear(entry, texts)
+                    } else {
+                        null
+                    }
             }
-            val displayName: String = deviceRealName
-                ?: nameFromSameRow
-                ?: deviceContact?.displayName
-                ?: normalized
-            val status = if (deviceContact != null) "EXISTING" else "PENDING"
+
+            if (existingRow != null) {
+                if (existingRow.status == "EXISTING") continue
+                if (existingRow.nativeContactId != null || existingRow.status == "SAVED") {
+                    // Already saved by us earlier: never rename it from screen text.
+                    database.contactDao().updateContact(
+                        existingRow.copy(lastActivityTime = System.currentTimeMillis())
+                    )
+                    continue
+                }
+                // Not yet saved to the device: a trustworthy screen name may
+                // replace a number-only stored name (stored record only — the
+                // device contact is created later, at save time, with the prefix).
+                val improved = nameFromSameRow?.takeIf {
+                    existingRow.displayName.none { ch -> ch.isLetter() }
+                }
+                database.contactDao().updateContact(
+                    existingRow.copy(
+                        displayName = improved ?: existingRow.displayName,
+                        pushName = nameFromSameRow ?: existingRow.pushName,
+                        lastActivityTime = System.currentTimeMillis()
+                    )
+                )
+                continue
+            }
+
+            val displayName: String = nameFromSameRow ?: normalized
+            val status = "PENDING"
 
             val entity = CapturedContactEntity(
                 phoneNumber = rawNumber,
@@ -270,7 +315,9 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
         return texts
             .filter { kotlin.math.abs(it.top - entry.top) <= INTRO_SEARCH_RADIUS_PX }
             .sortedBy { kotlin.math.abs(it.top - entry.top) }
-            .firstNotNullOfOrNull { NameExtractionUtils.extractName(it.text) }
+            // Self-introduction patterns ONLY: standalone extraction over visible
+            // UI labels adopts timestamps ("Yesterday"), the "Back" button, etc.
+            .firstNotNullOfOrNull { NameExtractionUtils.extractSelfIntroName(it.text) }
     }
 
     private fun findNameFromSameRow(
@@ -348,7 +395,7 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
 
         /** Whole-label chrome (buttons / pills / hints) that must never become a name. */
         val SCREEN_CHROME_EXACT = setOf(
-            "block", "add", "today", "message", "type a message"
+            "block", "add", "today", "message", "type a message", "back"
         )
     }
 }
