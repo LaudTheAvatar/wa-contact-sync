@@ -137,16 +137,26 @@ class MainActivity : AppCompatActivity() {
         viewModel.allContacts.observe(this) { contacts ->
             allContacts = contacts
             applyFilters()
+            val lastCapture = contacts.maxOfOrNull { it.lastActivityTime }
+            binding.tvLastCapture.text = if (lastCapture == null) {
+                "No contacts captured yet"
+            } else {
+                "Last capture: ${formatTimestamp(lastCapture)}"
+            }
         }
         viewModel.totalCount.observe(this) { binding.tvTotalCount.text = (it ?: 0).toString() }
         viewModel.savedCount.observe(this) { binding.tvSavedCount.text = (it ?: 0).toString() }
         viewModel.pendingCount.observe(this) { binding.tvPendingCount.text = (it ?: 0).toString() }
         viewModel.failedCount.observe(this) { binding.tvFailedCount.text = (it ?: 0).toString() }
-        viewModel.lastSavedAt.observe(this) { timestamp ->
-            binding.tvLastCapture.text = if (timestamp == null) {
-                "No contacts saved yet"
+        viewModel.existingCount.observe(this) { binding.tvExistingCount.text = (it ?: 0).toString() }
+        viewModel.activityLogs.observe(this) { logs ->
+            val recent = logs.take(3)
+            binding.tvRecentActivity.text = if (recent.isEmpty()) {
+                "No activity recorded yet."
             } else {
-                "Last saved: ${formatTimestamp(timestamp)}"
+                recent.joinToString("\n") { log ->
+                    "• ${log.title} — ${log.description} (${formatShortTimestamp(log.timestamp)})"
+                }
             }
         }
         viewModel.settings.observe(this) { settings ->
@@ -176,6 +186,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         binding.btnScanNow.setOnClickListener { startManualScan() }
+        binding.btnViewLog.setOnClickListener {
+            startActivity(Intent(this, ActivityLogActivity::class.java))
+        }
         binding.tvAccountStatus.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -552,6 +565,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatTimestamp(timestamp: Long): String {
         return SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date(timestamp))
+    }
+
+    private fun formatShortTimestamp(timestamp: Long): String {
+        return SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(timestamp))
     }
 
     companion object {

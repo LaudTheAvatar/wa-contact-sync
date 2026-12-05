@@ -299,7 +299,9 @@ class NotificationCaptureService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         try {
-            requestRebind(ComponentName(this, NotificationCaptureService::class.java))
+            NotificationListenerService.requestRebind(
+                ComponentName(this, NotificationCaptureService::class.java)
+            )
         } catch (e: Exception) {
             e.printStackTrace()
         }

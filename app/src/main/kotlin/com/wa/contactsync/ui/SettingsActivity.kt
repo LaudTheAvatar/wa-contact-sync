@@ -43,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
     private var currentSettings = AppSettingsEntity()
     private var pendingBackupJson: String? = null
     private var finishing = false
+    private var settingsLoaded = false
 
     private val requestPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -87,6 +88,14 @@ class SettingsActivity : AppCompatActivity() {
         refreshStatuses()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Persist edits when the user leaves for a system settings screen or the home screen.
+        if (settingsLoaded && !finishing) {
+            persistSettings()
+        }
+    }
+
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { saveAndExit() }
@@ -99,6 +108,7 @@ class SettingsActivity : AppCompatActivity() {
             } ?: AppSettingsEntity()
             currentSettings = settings
             bindSettings(settings)
+            settingsLoaded = true
         }
     }
 
@@ -509,6 +519,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun persistSettings(onDone: (() -> Unit)? = null) {
+        if (!settingsLoaded) {
+            onDone?.invoke()
+            return
+        }
         val updated = collectSettings()
         currentSettings = updated
         lifecycleScope.launch {
@@ -522,6 +536,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun saveAndExit() {
         if (finishing) return
         finishing = true
+        if (!settingsLoaded) {
+            finish()
+            return
+        }
         persistSettings { finish() }
     }
 

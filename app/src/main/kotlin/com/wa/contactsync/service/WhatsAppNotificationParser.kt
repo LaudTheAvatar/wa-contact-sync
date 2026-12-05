@@ -79,7 +79,7 @@ object WhatsAppNotificationParser {
     }
 
     private fun parseMessages(
-        messages: Array<Parcelable>?,
+        messages: Array<out Parcelable>?,
         names: MutableList<String>,
         texts: MutableList<String>
     ) {

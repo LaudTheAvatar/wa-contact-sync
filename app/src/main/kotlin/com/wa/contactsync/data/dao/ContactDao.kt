@@ -32,7 +32,7 @@ interface ContactDao {
     @Query("DELETE FROM captured_contacts WHERE id = :id")
     suspend fun deleteContactById(id: Long)
 
-    @Query("SELECT COUNT(*) FROM captured_contacts WHERE status != 'EXISTING'")
+    @Query("SELECT COUNT(*) FROM captured_contacts")
     fun getTotalCountFlow(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM captured_contacts WHERE status = 'SAVED'")
