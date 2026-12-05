@@ -403,10 +403,10 @@ class MainActivity : AppCompatActivity() {
             append(contact.googleAccount ?: "local device account")
             if (contact.nativeContactId != null) append(" • linked to a device contact")
         }
-        dialogBinding.btnSave.text = if (contact.status == "SAVED") {
-            "Save changes"
-        } else {
-            "Save to contacts"
+        dialogBinding.btnSave.text = when (contact.status) {
+            "SAVED" -> "Save changes"
+            "FAILED" -> "Retry save"
+            else -> "Save to contacts"
         }
         dialogBinding.btnIgnore.visibility = if (contact.status == "IGNORED") View.GONE else View.VISIBLE
 
