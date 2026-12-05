@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">WA Contact Sync</string>
+    <string name="notification_listener_label">WA Contact Capture Service</string>
+    <string name="accessibility_service_label">WA Conversation Scanner</string>
+    <string name="accessibility_service_description">Reads WhatsApp chat screens to identify unsaved contacts. No data is stored or transmitted externally.</string>
+</resources>
