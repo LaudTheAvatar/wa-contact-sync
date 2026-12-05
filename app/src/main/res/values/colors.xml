@@ -15,9 +15,6 @@
     <color name="launcher_background">#00A884</color>
     <color name="surface_variant">#F5F6F6</color>
     <color name="outline">#D9DCDD</color>
-    <color name="warning_background">#FFF8E1</color>
-    <color name="warning_border">#FFE082</color>
-    <color name="warning_text">#8A5A00</color>
     <color name="success_background">#E8F5E9</color>
     <color name="error_background">#FDECEA</color>
 </resources>

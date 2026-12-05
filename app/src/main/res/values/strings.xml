@@ -10,22 +10,11 @@
     <string name="section_capture">Capture behaviour</string>
     <string name="section_data">Export, backup &amp; data</string>
 
-    <string name="status_enabled">Enabled</string>
-    <string name="status_disabled">Disabled</string>
-    <string name="status_granted">Granted</string>
-    <string name="status_not_granted">Not granted</string>
-    <string name="status_optimized">Not exempt</string>
-    <string name="status_exempt">Exempt</string>
-
     <string name="action_open">Open</string>
-    <string name="action_enable">Enable</string>
-    <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
     <string name="action_ignore">Ignore</string>
     <string name="action_undo">Undo</string>
-    <string name="action_apply">Apply</string>
-    <string name="action_reset">Reset</string>
     <string name="action_filter">Filter</string>
     <string name="action_scan_now">Scan current screen</string>
 

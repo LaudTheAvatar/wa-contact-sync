@@ -1,6 +1,7 @@
 package com.wa.contactsync.service
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.wa.contactsync.data.AppDatabase
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class WhatsAppAccessibilityScanner : AccessibilityService() {
 
@@ -24,6 +26,8 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
     private lateinit var contactsRepository: ContactsRepository
 
     private var lastScanAt = 0L
+
+    private data class ScannedText(val text: String, val top: Int)
 
     override fun onCreate() {
         super.onCreate()
@@ -43,8 +47,11 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
 
         // Node inspection must happen on the main thread. We copy the visible text and
         // release the tree before doing any database or contacts work.
-        val visibleText = mutableListOf<String>()
         val root = rootInActiveWindow ?: return
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        val screenHeight = rootBounds.height().coerceAtLeast(1)
+        val visibleText = mutableListOf<ScannedText>()
         try {
             collectTexts(root, visibleText, depth = 0)
         } catch (e: Exception) {
@@ -57,18 +64,26 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
 
         serviceScope.launch {
             try {
-                processTexts(visibleText, packageName)
+                processTexts(visibleText, screenHeight, packageName)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
-    private fun collectTexts(node: AccessibilityNodeInfo, output: MutableList<String>, depth: Int) {
+    private fun collectTexts(
+        node: AccessibilityNodeInfo,
+        output: MutableList<ScannedText>,
+        depth: Int
+    ) {
         if (depth > 30 || output.size >= 200) return
 
-        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
-        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { output.add(ScannedText(it, bounds.top)) }
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { output.add(ScannedText(it, bounds.top)) }
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
@@ -80,15 +95,30 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
         }
     }
 
-    private suspend fun processTexts(texts: List<String>, packageName: String) {
+    private suspend fun processTexts(
+        texts: List<ScannedText>,
+        screenHeight: Int,
+        packageName: String
+    ) {
         val settings = database.appSettingsDao().getSettings() ?: AppSettingsEntity()
         if (!settings.accessibilityScanEnabled) return
         if (!contactsRepository.hasContactsPermission()) return
 
+        // A chat screen shows the sender near the top. On a real contact-info screen the
+        // number can be lower, so that screen is detected explicitly. This keeps numbers
+        // typed inside message bubbles from being mistaken for contact info.
+        val looksLikeContactScreen = texts.any { entry ->
+            val lower = entry.text.lowercase(Locale.ROOT)
+            CONTACT_SCREEN_MARKERS.any { lower.contains(it) }
+        }
+        val headerLimit = (screenHeight * HEADER_FRACTION).toInt()
+
         val seenNumbers = mutableSetOf<String>()
         var capturedCount = 0
 
-        for (text in texts) {
+        for (entry in texts) {
+            if (!looksLikeContactScreen && entry.top > headerLimit) continue
+            val text = entry.text
             val rawNumber = PhoneNumberUtils.extractPhoneOnly(text) ?: continue
             val normalized = PhoneNumberUtils.normalize(rawNumber)
             if (normalized.count { it.isDigit() } < 7) continue
@@ -151,5 +181,17 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         serviceJob.cancel()
+    }
+
+    private companion object {
+        const val HEADER_FRACTION = 0.35f
+
+        val CONTACT_SCREEN_MARKERS = listOf(
+            "contact info",
+            "business info",
+            "view contact",
+            "phone number",
+            "about and phone"
+        )
     }
 }

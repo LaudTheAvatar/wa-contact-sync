@@ -2,6 +2,7 @@ package com.wa.contactsync.service
 
 import android.app.Notification
 import android.app.Person
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.service.notification.StatusBarNotification
@@ -88,12 +89,16 @@ object WhatsAppNotificationParser {
             val bundle = parcelable as? Bundle ?: continue
             bundle.getCharSequence("text")?.toString()?.takeIf { it.isNotBlank() }?.let(texts::add)
 
-            val person = bundle.getParcelable<Person>("sender_person")
-            if (person != null) {
-                person.name?.toString()?.takeIf { it.isNotBlank() }?.let(names::add)
-                person.uri?.let { uri ->
-                    if (uri.startsWith("tel:", ignoreCase = true) || uri.startsWith("sip:", ignoreCase = true)) {
-                        names.add(uri.substringAfter(':').substringBefore('@'))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val person = bundle.getParcelable<Person>("sender_person")
+                if (person != null) {
+                    person.name?.toString()?.takeIf { it.isNotBlank() }?.let(names::add)
+                    person.uri?.let { uri ->
+                        if (uri.startsWith("tel:", ignoreCase = true) ||
+                            uri.startsWith("sip:", ignoreCase = true)
+                        ) {
+                            names.add(uri.substringAfter(':').substringBefore('@'))
+                        }
                     }
                 }
             }
