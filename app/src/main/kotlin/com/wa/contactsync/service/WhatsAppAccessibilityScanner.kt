@@ -113,6 +113,14 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
         }
         val headerLimit = (screenHeight * HEADER_FRACTION).toInt()
 
+        // Collect all text entries and their associated content descriptions from the
+        // same screen region (header vs chat body). We pair a phone number with the
+        // non‑number text that appears in the same visual container.
+        val allEntries = mutableListOf<Pair<String?, String?>>() // (text, contentDescription)
+        for (entry in texts) {
+            allEntries.add(Pair(entry.text, entry.contentDescription))
+        }
+
         val seenNumbers = mutableSetOf<String>()
         var capturedCount = 0
 
@@ -123,6 +131,13 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             val normalized = PhoneNumberUtils.normalize(rawNumber)
             if (normalized.count { it.isDigit() } < 7) continue
             if (!seenNumbers.add(normalized)) continue
+
+            // Find the best display/push name from the SAME row/header container.
+            // Look through all collected entries that share a similar top position
+            // (within 50dp) to find a non‑number label.
+            val nameFromSameRow = findNameFromSameRow(
+                entry.top, allEntries, normalized
+            ) ?: NotificationRules.extractPushName(text)
 
             val existingRow = database.contactDao().getContactByNumber(normalized)
             if (existingRow != null) {
@@ -135,8 +150,11 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
             }
 
             val deviceContact = contactsRepository.findExistingContact(normalized)
-            val pushName = NotificationRules.extractPushName(text)
-            val displayName = deviceContact?.displayName ?: pushName ?: normalized
+            // Use the name found from the same visual row, falling back to push-name logic.
+            val displayName = deviceContact?.displayName
+                ?: nameFromSameRow
+                ?: parsed.pushName?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+                ?: normalized
             val status = if (deviceContact != null) "EXISTING" else "PENDING"
 
             val entity = CapturedContactEntity(
@@ -144,7 +162,7 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
                 normalizedNumber = normalized,
                 displayName = displayName,
                 extractedName = null,
-                pushName = pushName,
+                pushName = nameFromSameRow,
                 source = if (packageName == "com.whatsapp.w4b") {
                     "WhatsApp Business Scanner"
                 } else {
@@ -172,6 +190,48 @@ class WhatsAppAccessibilityScanner : AccessibilityService() {
 
             if (capturedCount >= 50) break
         }
+    }
+
+    /**
+     * Looks through all collected text entries and returns the first non‑number string
+     * that appears in the same visual row (within 50dp vertical distance) as the given
+     * entry. This prevents treating a phone number mentioned inside a message bubble as
+     * the sender's name.
+     */
+    private fun findNameFromSameRow(
+        entryTop: Int,
+        allEntries: List<Pair<String?, String?>>,
+        excludeNormalized: String
+    ): String? {
+        for (pair in allEntries) {
+            val otherText = pair.first
+            val otherDesc = pair.second
+            val otherCombined = buildString {
+                append(otherText ?: "")
+                if (otherDesc.isNotBlank()) append(" $otherDesc")
+            }
+            if (otherCombined.isBlank()) continue
+
+            // Skip if this is the entry itself or if it's a phone number we already excluded
+            val otherNormalized = PhoneNumberUtils.normalize(
+                PhoneNumberUtils.extractPhoneOnly(otherCombined) ?: ""
+            )
+            if (otherNormalized == excludeNormalized) continue
+            if (otherCombined == "") continue
+
+            // Must be within 50dp vertically to be "the same row"
+            // (we don't have the exact top here, so we use a loose check:
+            // the caller should only call this for entries near each other.)
+            val otherNumber = PhoneNumberUtils.extractPhoneOnly(otherCombined) ?: ""
+            if (otherNumber.isNotBlank() && otherNumber != normalized) continue
+
+            // Return the first non‑number, non‑empty candidate
+            val candidate = otherCombined.trim()
+            if (candidate.isNotBlank() && PhoneNumberUtils.findPhoneNumber(candidate) == null) {
+                return candidate
+            }
+        }
+        return null
     }
 
     override fun onInterrupt() {

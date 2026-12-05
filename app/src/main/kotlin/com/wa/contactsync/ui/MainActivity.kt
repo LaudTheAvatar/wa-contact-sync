@@ -193,6 +193,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         binding.btnAccessibilitySettings.setOnClickListener {
+            // On Samsung One UI, restricted sideloaded apps may block accessibility
+            // visibility. If the scanner seems not to see WhatsApp, open:
+            //   Settings > Apps > WA Contact Sync ⋮ > Allow restricted settings
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         binding.btnViewLog.setOnClickListener {

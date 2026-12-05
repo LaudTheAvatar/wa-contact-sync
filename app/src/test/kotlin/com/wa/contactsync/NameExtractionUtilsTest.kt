@@ -60,4 +60,56 @@ class NameExtractionUtilsTest {
         val message = "I am interested in the offer."
         assertNull(NameExtractionUtils.extractName(message))
     }
+
+    @Test
+    fun testExtractNameIsTwoWords() {
+        // "name is X" pattern
+        val message = "Name is Alice Johnson"
+        assertEquals("Alice Johnson", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testExtractNameIsOneWord() {
+        val message = "Name is Bob"
+        assertEquals("Bob", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testRejectsCommonWordsAsNames() {
+        // "name is" followed by a common word should not extract
+        val message = "name is a test"
+        assertNull(NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testRejectsMonthAsName() {
+        val message = "My name is january"
+        assertNull(NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testRejectsDayAsName() {
+        val message = "This is monday"
+        assertNull(NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testStandaloneCapitalizedName() {
+        // A standalone capitalized name in a sentence
+        val message = "Hello John how are you today?"
+        assertEquals("John", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testThreeWordName() {
+        val message = "Contact Richard Michael Davis"
+        assertEquals("Richard Michael Davis", NameExtractionUtils.extractName(message))
+    }
+
+    @Test
+    fun testRejectsThreeWordFiller() {
+        // Three common words should not be a name
+        val message = "Contact a an the"
+        assertNull(NameExtractionUtils.extractName(message))
+    }
 }

@@ -214,6 +214,116 @@ class ContactsRepository(private val context: Context) {
         }
     }
 
+    /**
+     * If a normalized phone number already exists in ContactsContract and a newly resolved
+     * name is better than a number‑only or fallback name, update the existing contact's
+     * StructuredName (DISPLAY_NAME, GIVEN_NAME) via a ContentProviderOperation.
+     * Returns true if the contact was updated.
+     */
+    fun updateContactNameIfBetter(
+        normalizedNumber: String,
+        newDisplayName: String,
+        newGivenName: String?,
+    ): Boolean {
+        if (!hasContactsPermission()) return false
+
+        // Find the raw contact that matches this normalized number.
+        val rawContactId = findByNormalizedNumberInner(normalizedNumber)
+            ?: return false
+
+        val dataCursor = context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(
+                ContactsContract.Data._ID,
+                StructuredName.DISPLAY_NAME,
+                StructuredName.GIVEN_NAME
+            ),
+            "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND " +
+                "${ContactsContract.Data.MIMETYPE} = ?",
+            arrayOf(rawContactId.toString(), StructuredName.CONTENT_ITEM_TYPE),
+            null
+        )?.use { cursor ->
+
+            if (!cursor.moveToFirst()) return false
+
+            val existingDisplay = cursor.getString(
+                cursor.getColumnIndexOrThrow(StructuredName.DISPLAY_NAME)
+            )
+            val existingGiven = cursor.getString(
+                cursor.getColumnIndexOrThrow(StructuredName.GIVEN_NAME)
+            )
+
+            // Decide if the new name is "better":
+            // - No existing name → always update
+            // - Existing name is number‑only → update
+            // - New name is longer or more descriptive → update
+            val existingIsNumberOnly =
+                existingDisplay != null &&
+                existingDisplay.all { it.isDigit() || it == ' ' || it == '-' || it == '.' }
+
+            val newIsBetter = existingDisplay.isNullOrBlank() ||
+                existingIsNumberOnly ||
+                newDisplayName.length > existingDisplay.length
+
+            if (newIsBetter) {
+                val values = ContentValues().apply {
+                    put(StructuredName.DISPLAY_NAME, newDisplayName)
+                    if (newGivenName != null) {
+                        put(StructuredName.GIVEN_NAME, newGivenName)
+                    }
+                }
+                val updateSelection =
+                    "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND " +
+                        "${ContactsContract.Data.MIMETYPE} = ?"
+                val updateArgs = arrayOf(
+                    rawContactId.toString(),
+                    StructuredName.CONTENT_ITEM_TYPE
+                )
+                val updated = context.contentResolver.update(
+                    ContactsContract.Data.CONTENT_URI,
+                    values,
+                    updateSelection,
+                    updateArgs
+                ) > 0
+
+                if (updated) {
+                    database?.activityLogDao()?.insertLog?(
+                        android.util.Log.d(
+                            "ContactsRepository",
+                            "Updated contact name for $normalizedNumber: '$existingDisplay' → '$newDisplayName'"
+                        )
+                    )
+                }
+                return updated
+            }
+            return false
+        }
+
+        /** Internal helper: look up the raw‑contact id for a normalized number. */
+        private fun findByNormalizedNumberInner(
+            normalizedNumber: String
+        ): Long? {
+            if (!hasContactsPermission()) return null
+            val uri = Uri.withAppendedPath(
+                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                Uri.encode(normalizedNumber)
+            )
+            val projection = arrayOf(ContactsContract.PhoneLookup._ID)
+            return try {
+                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        cursor.getLong(cursor.getColumnIndexOrThrow(ContactsContract.PhoneLookup._ID))
+                    } else {
+                        null
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
+    }
+
     fun requestSync(accountName: String?) {
         try {
             val accounts = AccountManager.get(context).getAccountsByType("com.google")

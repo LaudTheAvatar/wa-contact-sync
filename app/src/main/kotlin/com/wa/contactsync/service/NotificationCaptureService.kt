@@ -143,8 +143,40 @@ class NotificationCaptureService : NotificationListenerService() {
         } else {
             null
         }
+
+        // Extract display/push name from notification extras when message text has no name.
+        // WhatsApp sends the sender's name via MessagingStyle or notification extras.
+        val extras = parsed.notification?.extras ?: return
+        val conversationTitle = extras.getString("android.notifyConversationTitle")
+            ?: extras.getString("android.title")
+        val subText = extras.getString("android.subText")
+        val bigText = extras.getCharSequence("android.bigText")?.toString() ?: ""
+
+        // Prefer the largest non-empty source: conversation title > sub-text > big-text
+        val extrasName = listOf(conversationTitle, subText, bigText)
+            .filter { it.isNotBlank() }
+            .takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
+            .firstOrNull()
+
         val pushName = parsed.pushName?.takeIf { PhoneNumberUtils.findPhoneNumber(it) == null }
-        val displayName = smartName ?: pushName ?: normalized
+        // Use extracted name from extras if message text didn't yield a name
+        val displayName = smartName ?: extrasName ?: pushName ?: normalized
+
+        // ── diagnostics log ────────────────────────────────────────────
+        // Always log name resolution when a new contact is inserted.
+        val smartSource = if (smartName != null) "extracted" else "none"
+        val extrasSource = if (extrasName != null) "extras" else "none"
+        val pushSource = if (pushName != null) "push" else "none"
+        val action = "INSERTED"
+
+        database.activityLogDao().insertLog(
+            ActivityLogEntity(
+                title = "Name resolution diagnostics",
+                description = "rawTitle=${parsed.notification?.extras?.getString("android.title") ?: ""};" +
+                    "rawSubText=$subText;pushName=$pushName;msgName=$smartName;finalName=$displayName;action=$action",
+                type = "INFO"
+            )
+        )
 
         val entity = CapturedContactEntity(
             phoneNumber = parsed.rawPhoneNumber,
